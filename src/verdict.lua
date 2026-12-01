@@ -251,6 +251,12 @@ local function questLabel(questID, runtimeName)
   return name
 end
 
+--- The quest's plain name from QuestInfo, or nil when it is not known.
+local function questName(questID)
+  local info = MakeSpace.Data.QuestInfo and MakeSpace.Data.QuestInfo[questID]
+  return info and info[QUEST_INFO_NAME] or nil
+end
+
 -- Only the game's own quest items are certain to be finished with. Anything
 -- else a quest happens to ask for (tools, mats, gear) may have other uses.
 local QUEST_CLASS_ID = 12
@@ -272,11 +278,21 @@ function MakeSpace.Verdict.IsQuestProvided(itemID, classID, subClassID, isEquipp
   return kinds ~= nil and kinds[subClassID] == true
 end
 
+-- A giver's note or crate that only the quest hands out, and a library book that is
+-- handed in once: nothing else asks for them, so the finished quest ends their use.
+local function endsWithItsQuest(item)
+  local books = MakeSpace.Data.LibraryBooks
+  return item.questProvided == true or (books ~= nil and books[item.id] ~= nil)
+end
+
 local function evaluateCompletedQuestStarter(item)
   if not (item.startsQuestID and item.startsQuestCompleted) then return nil end
   local label = questLabel(item.startsQuestID, item.startsQuestName)
   if isOrdinaryItem(item) then return nil end
-  return green("quest_completed", label)
+  if endsWithItsQuest(item) then return green("quest_completed", label) end
+  -- Any other starter may be wanted by a later quest the data does not list (Titan
+  -- Relic), so the finished quest is worth a glance and nothing more.
+  return yellow("quest_starter_done", label)
 end
 
 local function evaluateVendorReagent(item, state)
@@ -380,7 +396,7 @@ local function evaluateTrivialQuestItem(item, state)
     if not isTrivialQuest(open[i], state) then return nil end
   end
   local label = #open == 1 and questLabel(open[1], nil) or nil
-  local verdict, reason, _, _, heading = yellow(item.onOpenQuest and "quest_abandon" or "quest_not_worth")
+  local verdict, reason, _, _, heading = yellow(item.onOpenQuest and "quest_abandon" or "quest_not_worth", label)
   return verdict, reason, label, nil, heading
 end
 
@@ -435,9 +451,9 @@ local function evaluateDistantQuestItem(item, state)
     end
   end
   if nearestLevel then
-    return yellow("later_quest", nearestLevel, questLabel(nearestQuest, nil))
+    return yellow("later_quest", nearestLevel, questName(nearestQuest))
   end
-  return yellow("later_event", eventName, questLabel(eventQuest, nil))
+  return yellow("later_event", eventName, questName(eventQuest))
 end
 
 -- Items worth a word that no quest or recipe rule can say. Library books are
@@ -463,6 +479,13 @@ local function evaluateQuestObjective(item)
   if not item.questItemQuestIDs then return nil end
   if not item.allQuestObjectivesCompleted then return nil end
   if isOrdinaryItem(item) then return nil end
+  -- An item that also starts a quest is the starter rule's: it says "a later quest
+  -- may want it", and a green here would overrule that hint.
+  if item.startsQuestID and not endsWithItsQuest(item) then return nil end
+  -- A quest item you can use may do more than the quests we know of: a summoning
+  -- amulet, a ghost revealer, a piece that is combined later. Finished quests say
+  -- nothing about that, so silence is the only safe answer.
+  if item.hasEffect then return nil end
   local count = #item.questItemQuestIDs
   if count > 1 then
     return green("quests_completed", count)
@@ -1007,15 +1030,16 @@ end
 local CONSUMABLE_CLASS = 0
 local OUTLEVELED_SUBCLASSES = { [1] = true, [2] = true, [3] = true, [4] = true, [5] = true, [7] = true } -- potion, elixir, flask, scroll, food and drink, bandage
 -- How far below you an item's required level must be before it is called
--- low-level: 10 levels, and 15 from level 55, where much of the best stuff
--- needs 45. The line only moves up, so something flagged at 54 is still flagged
--- at 55 (the 15 only starts to bite at 60).
+-- low-level: 10 levels, and 16 from level 55, where much of the best stuff
+-- needs 45 (a level 45 food or potion is still the best at 60). The line only moves
+-- up, so something flagged at 54 is still flagged at 55, and it stays at 44 until
+-- level 61.
 local OUTLEVELED_GAP = 10
 local LATE_GAME_FROM = 55
-local LATE_GAME_GAP = 15
--- Food, drink and stat scrolls still do their job a tier down, so the gap is
--- bigger (15) unless your bags hold a better one of the same kind that you can
--- already use, which makes the old one plainly spare (the 10 above).
+local LATE_GAME_GAP = 16
+-- Food, drink and stat scrolls still do their job a tier down, so they get this
+-- bigger gap, unless your bags hold a better one of the same kind that you can
+-- already use: that makes the old one plainly spare, and the gap above applies.
 local NO_BETTER_GAP = 15
 local function outleveledCutoff(level)
   local cutoff = level - OUTLEVELED_GAP

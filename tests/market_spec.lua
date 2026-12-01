@@ -84,3 +84,44 @@ describe("Market: select", function()
     assert.is_nil(MakeSpace.Data.AuctionMarketMissing)
   end)
 end)
+
+describe("Market: release", function()
+  local function loaded()
+    MakeSpace.Data = {
+      AuctionMarkets = {
+        ["eu.Horde"] = { Ceiling = { [1] = 100 }, Variant = {}, AboveCap = {} },
+        ["eu.Alliance"] = { Ceiling = { [1] = 200 }, Variant = {}, AboveCap = {} },
+        ["us.Horde"] = { Ceiling = { [1] = 300 }, Variant = {}, AboveCap = {} },
+        ["us.Alliance"] = { Ceiling = { [1] = 400 }, Variant = {}, AboveCap = {} },
+      },
+    }
+  end
+  local function names()
+    local found = {}
+    for name in pairs(MakeSpace.Data.AuctionMarkets) do found[#found + 1] = name end
+    table.sort(found)
+    return table.concat(found, " ")
+  end
+
+  it("lets go of every market but the player's, which stays in use", function()
+    loaded()
+    MakeSpace.Market.Select("eu", "Horde")
+    assert.are.equal(3, MakeSpace.Market.ReleaseUnused())
+    assert.are.equal("eu.Horde", names())
+    assert.are.equal(100, MakeSpace.Data.AuctionPriceCeiling[1])
+    assert.are.equal("eu.Horde", MakeSpace.Data.AuctionMarket)
+  end)
+
+  it("keeps them all when the player has no market, so a later pick can still work", function()
+    loaded()
+    MakeSpace.Market.Select("eu", nil)
+    assert.are.equal(0, MakeSpace.Market.ReleaseUnused())
+    assert.are.equal("eu.Alliance eu.Horde us.Alliance us.Horde", names())
+  end)
+
+  it("does nothing for data without markets", function()
+    MakeSpace.Data = { AuctionPriceCeiling = { [1] = 5 } }
+    assert.are.equal(0, MakeSpace.Market.ReleaseUnused())
+    assert.are.equal(5, MakeSpace.Data.AuctionPriceCeiling[1])
+  end)
+end)

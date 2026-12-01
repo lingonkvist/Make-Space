@@ -23,6 +23,8 @@ MakeSpace.Notes = {
   -- The reason of a green that only says the stack is worth next to nothing. The
   -- tooltip leaves it out when a price line under the heading already shows it.
   WORTH_LITTLE_REASON = "Worth very little",
+  -- The tooltip leaves this one out: the game's own red "Already known" is right above.
+  KNOWN_RECIPE_REASON = "Recipe already learned",
   -- Title of the hints for an item you cannot use yet but will. Pointless once the
   -- item is in the bank, so the bank view drops anything with this title.
   NEEDED_LATER_TITLE = "Needed later",
@@ -84,11 +86,16 @@ local NOTES = {
     end
     return lead .. "level gear (requires " .. required .. ", you are " .. you .. ")", "Outleveled gear", facts
   end,
-  quest_abandon = function()
-    return "Quest in your log is far below you", "Outleveled quest", "Consider abandoning it"
+  -- Two lines and no advice: the title says what it is, the detail which quest.
+  -- The item may be held for a quest you never took, so nothing says to abandon it.
+  quest_abandon = function(label)
+    local lead = "In your log"
+    return "Quest in your log is far below you", "Outleveled quest",
+        label and Cut(lead .. ": " .. label, MakeSpace.Notes.LINE_MAX) or lead
   end,
-  quest_not_worth = function()
-    return "Quest is far below you", "Outleveled quest", "Probably not worth it"
+  quest_not_worth = function(label)
+    return "Quest is far below you", "Outleveled quest",
+        label and Cut(label, MakeSpace.Notes.LINE_MAX) or nil
   end,
   gray_worth = function(value)
     -- Only the cheapest gray keeps a dot, so it is always "the cheapest". The
@@ -104,7 +111,7 @@ local NOTES = {
     return "You don't have this profession", "Not your profession", nil
   end,
   recipe_known = function()
-    return "Recipe already learned, it may sell", "Known recipe", nil
+    return "Recipe already learned, it may sell", "Consider auctioning", nil
   end,
   later_skill = function(profession, skill)
     return neededLater("at " .. profession .. " " .. skill, "Requires " .. profession .. " " .. skill)
@@ -115,14 +122,17 @@ local NOTES = {
   later_used_from = function(profession, skill)
     return neededLater("from " .. profession .. " " .. skill, "Used from " .. profession .. " " .. skill)
   end,
-  later_quest = function(level, label)
+  -- The name only: the level in the reason is the one to accept the quest, and a
+  -- bracketed quest level next to it read as a second, conflicting number.
+  later_quest = function(level, name)
+    local suffix = ", from level " .. level
     return neededLater("quest requires level " .. level,
-        label and Cut(label, MakeSpace.Notes.LINE_MAX) or ("Requires level " .. level))
+        name and (Cut(name, MakeSpace.Notes.LINE_MAX - #suffix) .. suffix) or ("Requires level " .. level))
   end,
-  later_event = function(event, label)
-    local lead = capitalize(event)
+  later_event = function(event, name)
+    local lead = capitalize(event) .. " quest"
     return neededLater("for a " .. event .. " quest",
-        label and (lead .. ": " .. Cut(label, MakeSpace.Notes.LINE_MAX - #lead - 2)) or lead)
+        name and (lead .. ": " .. Cut(name, MakeSpace.Notes.LINE_MAX - #lead - 2)) or lead)
   end,
   outleveled_reagent = function(profession, skill, green)
     -- With the green point known, say where the last recipe turns green.
@@ -166,6 +176,12 @@ local NOTES = {
   other_faction_quest = function(other)
     return "Only used by " .. other .. " quests", other .. "-only quest item", nil
   end,
+  quest_starter_done = function(label)
+    -- The quest we know of is done, but a later one may still ask for the same item.
+    local suffix = " (completed)"
+    local detail = label and (Cut(label, MakeSpace.Notes.LINE_MAX - #suffix) .. suffix) or nil
+    return "Its quest is done, but a later quest may still want it", "Later quests may want it", detail
+  end,
   other_profession_reagent = function(professions)
     -- Two names and a count of the rest, so the line stays short however many use it.
     local list = table.concat(professions, ", ", 1, math.min(#professions, 2))
@@ -207,7 +223,7 @@ local GREEN_NOTES = {
     return Cut(reason, MakeSpace.Notes.LINE_MAX)
   end,
   recipe_known = function()
-    return "Recipe already learned"
+    return MakeSpace.Notes.KNOWN_RECIPE_REASON
   end,
   quest_completed = function(label)
     -- One line: the quest, then that it is done. Without a name, just that it is done.

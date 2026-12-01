@@ -72,52 +72,95 @@ local MARK_CONFIRMATIONS = {
   default = "%s is back to the normal rules.",
 }
 
---- Build a handler that sets one mark on the item in the argument.
-local function markCommand(usage, mark)
-  return function(argument)
-    local itemID = MakeSpace.Commands.ParseItemID(argument, lookupItemLinkByName)
-    if not itemID then
-      say("Usage: " .. usage)
-      return
-    end
-    local name = itemNameOf(itemID)
-    MakeSpace.Overrides.Set(itemID, mark, name)
-    say(MARK_CONFIRMATIONS[mark or "default"]:format(name))
-    refreshDots()
-  end
+-- What the setup looks like, in one list that /makespace status prints and
+-- /makespace report lists as key=value, so the two cannot drift apart. `read`
+-- returns the text, or nil to leave the fact out. `reportOnly` facts are for bug
+-- reports and stay out of status.
+local function sizeOf(tbl)
+  local n = 0
+  for _ in pairs(tbl or {}) do n = n + 1 end
+  return n
 end
 
--- Facts worth having in a bug report, one "key=value" per line. Each is read
--- on its own so one failure does not lose the rest.
-local function reportDetails()
-  local details = {}
-  local function add(label, read)
-    local ok, value = pcall(read)
-    details[#details + 1] = label .. "=" .. (ok and tostring(value) or ("error: " .. tostring(value)))
+function MakeSpace.Commands.SetupFacts()
+  return {
+    { key = "bagUIs", label = "Bag UIs painted", read = function()
+      local found = MakeSpace.Overlay.DetectedBagAddons()
+      return #found > 0 and table.concat(found, ", ") or "none found"
+    end },
+    { key = "bagsScanned", label = "Bags scanned", read = function()
+      return "0-" .. MakeSpace.Bags.LastScanned()
+    end },
+    { key = "professionState", label = "Professions", read = function()
+      return MakeSpace.Scanner.ProfessionSummary()
+    end },
+    { key = "dots", label = "Scanned items", read = function()
+      local counts = MakeSpace.Scanner.Counts()
+      return counts.items .. " (" .. counts.green .. " green, " .. counts.yellow .. " yellow)"
+    end },
+    { key = "data", label = "Data", read = function()
+      return sizeOf(MakeSpace.Data.QuestItems) .. " quest items, "
+        .. sizeOf(MakeSpace.Data.ReagentProfessions) .. " recipe reagents"
+    end },
+    { key = "auctionPrices", label = "Auction prices", read = function()
+      local priceDate = MakeSpace.Data.AuctionPricesDate
+      if not priceDate then return "no date in the data" end
+      local age = MakeSpace.Curves.SnapshotAgeDays(priceDate, (_G.time or os.time)())
+      local note = age and age > MakeSpace.Curves.REMIND_SNAPSHOT_DAYS and ", update the addon" or ""
+      return priceDate .. (age and (", " .. age .. " days old") or "") .. note
+    end },
+    { key = "auctionMarket", label = "Auction market", read = function()
+      if MakeSpace.Data.AuctionMarket then return MakeSpace.Data.AuctionMarket end
+      if MakeSpace.Data.AuctionMarkets then return "none for your region and faction, so tradable items get no green" end
+      return nil
+    end },
+    { key = "livePrices", label = "Live prices", read = function() return MakeSpace.Live.StatusLine() end },
+    { key = "safetyChecks", label = "Safety checks", read = function()
+      return table.concat(MakeSpace.Safety.Names(), ", ")
+    end },
+    { key = "marks", label = "Your marks", read = function()
+      local counts = MakeSpace.Overrides.Counts()
+      return counts.green .. " green, " .. counts.yellow .. " yellow, " .. counts.none .. " no dot"
+    end },
+    { key = "lastScanError", label = "Last scan error", reportOnly = true, read = function()
+      return MakeSpace.Scanner.LastError() or "none"
+    end },
+    { key = "makeRoom", label = "Make-room plan", reportOnly = true, read = function()
+      local plan = MakeSpace.Scanner.MakeRoomSummary()
+      return "lootItems " .. plan.lootItems .. ", freeSlots " .. plan.freeSlots
+        .. ", junkCandidates " .. plan.junkCandidates .. ", active " .. tostring(plan.active)
+    end },
+  }
+end
+
+--- Read every fact on its own, so one failure does not lose the rest.
+-- @return table list of { key, label, value, reportOnly }, without facts that gave nil
+function MakeSpace.Commands.ReadFacts(facts)
+  local read = {}
+  for _, fact in ipairs(facts) do
+    local ok, value = pcall(fact.read)
+    if not ok then value = "error: " .. tostring(value) end
+    if value ~= nil then
+      read[#read + 1] = { key = fact.key, label = fact.label, value = tostring(value), reportOnly = fact.reportOnly }
+    end
   end
-  add("bagUIs", function()
-    local found = MakeSpace.Overlay.DetectedBagAddons()
-    return #found > 0 and table.concat(found, ",") or "none"
-  end)
-  add("bagsScanned", function() return "0-" .. MakeSpace.Bags.LastScanned() end)
-  add("safetyChecks", function() return table.concat(MakeSpace.Safety.Names(), ",") end)
-  add("dots", function()
-    local counts = MakeSpace.Scanner.Counts()
-    return counts.green .. " green, " .. counts.yellow .. " yellow, " .. counts.items .. " items"
-  end)
-  add("professions", function() return MakeSpace.Scanner.ProfessionSummary() end)
-  add("lastScanError", function() return MakeSpace.Scanner.LastError() or "none" end)
-  add("makeRoom", function()
-    local plan = MakeSpace.Scanner.MakeRoomSummary()
-    return "lootItems " .. plan.lootItems .. ", freeSlots " .. plan.freeSlots
-      .. ", junkCandidates " .. plan.junkCandidates
-      .. ", active " .. tostring(plan.active)
-  end)
-  add("marks", function()
-    local counts = MakeSpace.Overrides.Counts()
-    return counts.green .. " green, " .. counts.yellow .. " yellow, " .. counts.none .. " no dot"
-  end)
-  return details
+  return read
+end
+
+--- The facts as chat lines for /makespace status.
+function MakeSpace.Commands.StatusLines(read)
+  local lines = {}
+  for _, fact in ipairs(read) do
+    if not fact.reportOnly then lines[#lines + 1] = "  " .. fact.label .. ": " .. fact.value end
+  end
+  return lines
+end
+
+--- The facts as key=value lines for /makespace report.
+function MakeSpace.Commands.ReportLines(read)
+  local lines = {}
+  for _, fact in ipairs(read) do lines[#lines + 1] = fact.key .. "=" .. fact.value end
+  return lines
 end
 
 --- Open the copyable report window. Each step is guarded so a failure says
@@ -129,7 +172,7 @@ local function openReport()
     return
   end
   local formatted, text = pcall(MakeSpace.Dump.Format, snapshot,
-    { version = MakeSpace.Commands.Version(), build = gameBuild(), extra = reportDetails() })
+    { version = MakeSpace.Commands.Version(), build = gameBuild(), extra = MakeSpace.Commands.ReportLines(MakeSpace.Commands.ReadFacts(MakeSpace.Commands.SetupFacts())) })
   if not formatted then
     say("report failed while formatting: " .. tostring(text))
     return
@@ -227,16 +270,36 @@ local function itemFacts(itemID)
   return first, minLevel, bindType
 end
 
+--- Which price source a typed word names: "auctionator", "tsm" or nil.
+function MakeSpace.Commands.ParsePriceSource(argument)
+  local word = (argument or ""):lower():match("^%s*(%a*)")
+  if word == "tsm" or word == "tradeskillmaster" then return "tsm" end
+  if word == "auctionator" then return "auctionator" end
+  return nil
+end
+
+local PRICE_ORDER_TEXT = {
+  auctionator = "Auctionator first, then TradeSkillMaster",
+  tsm = "TradeSkillMaster first, then Auctionator",
+}
+
+-- The order, with a note on what is not installed, since an order of two says nothing
+-- about which of them is there.
+local function priceOrderText(choice)
+  local missing = {}
+  if not MakeSpace.Live.Api() then missing[#missing + 1] = "Auctionator not found" end
+  if not MakeSpace.Live.TsmApi() then missing[#missing + 1] = "TradeSkillMaster not found" end
+  return PRICE_ORDER_TEXT[choice] .. (#missing > 0 and (" (" .. table.concat(missing, ", ") .. ")") or "")
+end
+
 local COMMAND_HANDLERS = {
   help = function()
     say("commands:")
     print("  /makespace mark green|yellow|none|default [item]")
-    print("                            - Set the dot for this item (default: normal rules)")
-    print("  /makespace keep [item]    - Same as mark none: never show a dot")
-    print("  /makespace flag [item]    - Same as mark yellow")
-    print("  /makespace reset [item]   - Same as mark default")
+    print("                            - Set the dot for this item (none: never a dot, default: normal rules)")
     print("  /makespace list           - Show your marked items")
     print("  Alt-right-click an item in your bags to set its dot from a menu.")
+    print("  /makespace prices auctionator|tsm - Which addon's prices come first (the other fills in)")
     print("  /makespace pulse          - Turn on or off the swell on sellable greens at a vendor")
     print("  /makespace summary        - What the dots in your bags add up to")
     print("  /makespace help           - Show this message")
@@ -270,42 +333,10 @@ local COMMAND_HANDLERS = {
   end,
   status = function()
     say("v" .. MakeSpace.Commands.Version() .. " on WoW " .. (gameBuild() or "?"))
-    local bagUIs = MakeSpace.Overlay.DetectedBagAddons()
-    print("  Bag UIs painted: " .. (#bagUIs > 0 and table.concat(bagUIs, ", ") or "none found"))
-    print("  Bags scanned: 0-" .. MakeSpace.Bags.LastScanned())
-    local professions, summary = pcall(MakeSpace.Scanner.ProfessionSummary)
-    print("  Professions: " .. tostring(professions and summary or ("could not be read: " .. tostring(summary))))
-    local counts = MakeSpace.Scanner.Counts()
-    print("  Scanned items: " .. counts.items .. " (" .. counts.green .. " green, "
-      .. counts.yellow .. " yellow)")
-    local function size(tbl)
-      local n = 0
-      for _ in pairs(tbl or {}) do n = n + 1 end
-      return n
+    for _, line in ipairs(MakeSpace.Commands.StatusLines(
+        MakeSpace.Commands.ReadFacts(MakeSpace.Commands.SetupFacts()))) do
+      print(line)
     end
-    print("  Data: " .. size(MakeSpace.Data.QuestItems) .. " quest items, "
-      .. size(MakeSpace.Data.ReagentProfessions) .. " recipe reagents")
-    local priceDate = MakeSpace.Data.AuctionPricesDate
-    if priceDate then
-      local age = MakeSpace.Curves.SnapshotAgeDays(priceDate, (_G.time or os.time)())
-      local note = age and age > MakeSpace.Curves.REMIND_SNAPSHOT_DAYS and ", update the addon" or ""
-      print("  Auction prices: " .. priceDate .. (age and (", " .. age .. " days old") or "") .. note)
-    else
-      print("  Auction prices: no date in the data")
-    end
-    local market = MakeSpace.Data.AuctionMarket
-    if market then
-      print("  Auction market: " .. market)
-    elseif MakeSpace.Data.AuctionMarkets then
-      print("  Auction market: none for your region and faction, so tradable items get no green")
-    end
-    print("  Live prices: " .. (MakeSpace.Live.Api()
-      and ("Auctionator found, prices seen in the last " .. MakeSpace.Live.MAX_AGE_DAYS .. " days are used")
-      or "Auctionator not found, using the price snapshot only"))
-    print("  Safety checks: " .. table.concat(MakeSpace.Safety.Names(), ", "))
-    local counts = MakeSpace.Overrides.Counts()
-    print("  Your marks: " .. counts.green .. " green, " .. counts.yellow .. " yellow, "
-      .. counts.none .. " no dot")
   end,
   why = function(argument)
     local itemID = MakeSpace.Commands.ParseItemID(argument, lookupItemLinkByName)
@@ -335,6 +366,14 @@ local COMMAND_HANDLERS = {
       print("  " .. line)
     end
     print("  " .. MakeSpace.Live.Describe(item))
+    print("  " .. MakeSpace.Live.DescribeTsm(item, MakeSpace.Live.TsmApi()))
+    if explained.fromBag then
+      print("  live price used: " .. (item.livePrice
+        and (MakeSpace.Verdict.FormatMoney(item.livePrice) .. " from "
+          .. (item.liveSource == "tsm" and "TradeSkillMaster" or "Auctionator")
+          .. (item.liveSteady and ", steady" or ""))
+        or "none, the price snapshot decides"))
+    end
     if item.link then
       print("  link fields: " .. tostring(item.link:match("item:([^|]*)")))
     end
@@ -363,6 +402,11 @@ local COMMAND_HANDLERS = {
     if #useFacts > 0 then
       print("  your professions and this item:")
       for _, line in ipairs(useFacts) do print("    " .. line) end
+    end
+    if item.classID == 0 and (item.subClassID == 1 or item.subClassID == 5) and explained.fromBag then
+      print("  read from the tooltip: restores health or mana " .. tostring(item.restoresHealthOrMana)
+        .. ", mana only " .. tostring(item.restoresManaOnly) .. ", gives a buff " .. tostring(item.givesBuff)
+        .. ", stats " .. tostring(item.givesStats) .. ", level limit " .. tostring(item.levelLimited))
     end
     if item.classID == 0 and item.subClassID == 7 then
       print("  bandage heal, read from the tooltip: " .. tostring(item.healAmount or "not found")
@@ -403,6 +447,21 @@ local COMMAND_HANDLERS = {
     if explained.professionsKnown == false then
       print("  Your professions could not be fully read (Skills tab collapsed or not loaded), so profession-based greens are held back.")
     end
+  end,
+  prices = function(argument)
+    local choice = MakeSpace.Commands.ParsePriceSource(argument)
+    if not choice then
+      if (argument or ""):match("%S") then
+        say("Usage: /makespace prices auctionator|tsm")
+      end
+      say("Live prices: " .. priceOrderText(MakeSpace.Live.PriceSource()))
+      return
+    end
+    MakeSpaceDB = MakeSpaceDB or {}
+    MakeSpaceDB.priceSource = choice
+    MakeSpace.Live.ClearCache()
+    refreshDots()
+    say("Live prices: " .. priceOrderText(choice))
   end,
   pulse = function(argument)
     MakeSpaceDB = MakeSpaceDB or {}
@@ -446,19 +505,23 @@ local COMMAND_HANDLERS = {
     print("  Not seen: the glow itself cannot draw on your bag UI. Tell me which bag addon you use.")
   end,
   report = function() openReport() end,
-  dump = function() openReport() end,
   mark = function(argument)
     local word, rest = (argument or ""):match("^(%a+)%s*(.-)$")
     word = word and word:lower() or ""
-    if word ~= "green" and word ~= "yellow" and word ~= "none" and word ~= "default" then
+    if not MARK_CONFIRMATIONS[word] then
       say("Usage: /makespace mark green|yellow|none|default [item]")
       return
     end
-    markCommand("/makespace mark " .. word .. " [item]", word ~= "default" and word or nil)(rest)
+    local itemID = MakeSpace.Commands.ParseItemID(rest, lookupItemLinkByName)
+    if not itemID then
+      say("Usage: /makespace mark " .. word .. " [item]")
+      return
+    end
+    local name = itemNameOf(itemID)
+    MakeSpace.Overrides.Set(itemID, word ~= "default" and word or nil, name)
+    say(MARK_CONFIRMATIONS[word]:format(name))
+    refreshDots()
   end,
-  keep = markCommand("/makespace keep [item]", "none"),
-  flag = markCommand("/makespace flag [item]", "yellow"),
-  reset = markCommand("/makespace reset [item]", nil),
   list = function()
     local groups = {
       { mark = "green", title = "Safe to delete" },
@@ -479,6 +542,14 @@ local COMMAND_HANDLERS = {
     end
   end,
 }
+
+--- The names of the commands, sorted.
+function MakeSpace.Commands.Names()
+  local names = {}
+  for name in pairs(COMMAND_HANDLERS) do names[#names + 1] = name end
+  table.sort(names)
+  return names
+end
 
 --- Split what was typed after /makespace into a command word and its argument.
 -- The command is the leading letters only, so a link shift-clicked right after the

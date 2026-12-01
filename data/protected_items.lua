@@ -18,8 +18,8 @@ MakeSpace.Data.ProtectedItems = {
   [268417] = "Plant in a Greenhouse, or combine in a Seed Hybridizer", -- Unusual Herb Seeds
   [268418] = "Plant in a Herbalism Greenhouse (camp item)", -- Scarce Herb Seeds
   -- Artisan crates (Forever): a Waylaid Crate uses up crafted goods from one
-  -- profession group and becomes a Sealed Artisan Crate, which is handed in to your
-  -- faction's trade representative for the currency that buys profession recipes.
+  -- profession group and becomes a Sealed Artisan Crate, which is turned in for the
+  -- currency that buys profession recipes.
   [248549] = "Fill with crafted goods, turn in for recipes",
   [248682] = "Fill with crafted goods, turn in for recipes",
   [248683] = "Fill with crafted goods, turn in for recipes",
@@ -51,9 +51,9 @@ MakeSpace.Data.ProtectedItems = {
   [248711] = "Fill with crafted goods, turn in for recipes",
   [248712] = "Fill with crafted goods, turn in for recipes",
   [248713] = "Fill with crafted goods, turn in for recipes",
-  [248768] = "Hand in to your faction's trade representative",
-  [248773] = "Hand in to your faction's trade representative",
-  [248778] = "Hand in to your faction's trade representative",
+  [248768] = "Turn in for recipe currency",
+  [248773] = "Turn in for recipe currency",
+  [248778] = "Turn in for recipe currency",
   -- Keys: a quest reward that does a job. Deleting it means going back for it.
   [9173] = "Needed to use the Gnomeregan teleporter in Booty Bay", -- Goblin Transponder
   -- Reagents whose only recipe has no skill data, so the reagent tables skip it

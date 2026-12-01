@@ -186,9 +186,28 @@ describe("Soulbound gear: itemLevel when reqLevel is 0", function()
 end)
 
 describe("Quest-starter items for completed quests", function()
-  it("green when item starts a quest that is completed", function()
+  it("yellow when item starts a quest that is completed, a later quest may want it", function()
     local item = {
       id = 55001,
+      startsQuestID = 1234,
+      startsQuestCompleted = true,
+      startsQuestName = "The Lost Idol",
+    }
+    local state = { class = "Warrior", race = "Human", level = 30 }
+
+    local verdict, reason, detail, _, rule, heading = MakeSpace.Verdict.Evaluate(item, state)
+
+    assert.are.equal("yellow", verdict)
+    assert.are.equal("quest_starter_done", rule)
+    assert.are.equal("Its quest is done, but a later quest may still want it", reason)
+    assert.are.equal("The Lost Idol (completed)", heading.detail)
+    assert.is_nil(detail)
+  end)
+
+  it("green when the quest only hands the item out", function()
+    local item = {
+      id = 55001,
+      questProvided = true,
       startsQuestID = 1234,
       startsQuestCompleted = true,
       startsQuestName = "The Lost Idol",
@@ -202,7 +221,7 @@ describe("Quest-starter items for completed quests", function()
     assert.is_nil(detail)
   end)
 
-  it("includes quest level from QuestInfo in detail", function()
+  it("includes quest level from QuestInfo in the hint", function()
     local item = {
       id = 55010,
       startsQuestID = 204,
@@ -211,10 +230,10 @@ describe("Quest-starter items for completed quests", function()
     }
     local state = { class = "Warrior", race = "Human", level = 60 }
 
-    local verdict, reason, detail = MakeSpace.Verdict.Evaluate(item, state)
+    local verdict, _, detail, _, _, heading = MakeSpace.Verdict.Evaluate(item, state)
 
-    assert.are.equal("green", verdict)
-    assert.are.equal("[34] Bad Medicine (completed)", reason)
+    assert.are.equal("yellow", verdict)
+    assert.are.equal("[34] Bad Medicine (completed)", heading.detail)
     assert.is_nil(detail)
   end)
 
@@ -237,7 +256,7 @@ describe("Quest-starter items for completed quests", function()
     assert.is_nil(MakeSpace.Verdict.Evaluate(item, state))
   end)
 
-  it("green with fallback text when quest name is nil", function()
+  it("hint without a quest line when the quest name is nil", function()
     local item = {
       id = 55004,
       startsQuestID = 9999,
@@ -246,10 +265,11 @@ describe("Quest-starter items for completed quests", function()
     }
     local state = { class = "Warrior", race = "Human", level = 30 }
 
-    local verdict, reason, detail = MakeSpace.Verdict.Evaluate(item, state)
+    local verdict, reason, detail, _, _, heading = MakeSpace.Verdict.Evaluate(item, state)
 
-    assert.are.equal("green", verdict)
-    assert.are.equal("Quest completed", reason)
+    assert.are.equal("yellow", verdict)
+    assert.are.equal("Its quest is done, but a later quest may still want it", reason)
+    assert.is_nil(heading.detail)
     assert.is_nil(detail)
   end)
 
@@ -619,10 +639,11 @@ describe("Quest objective items", function()
     }
     local state = { class = "Warrior", playerClass = "WARRIOR", level = 40 }
 
-    local verdict, reason, detail = MakeSpace.Verdict.Evaluate(item, state)
+    local verdict, _, _, _, rule = MakeSpace.Verdict.Evaluate(item, state)
 
-    assert.are.equal("green", verdict)
-    assert.are.equal("Quest completed", reason)
+    -- the starter rule answers, and the objective rule does not overrule its hint
+    assert.are.equal("yellow", verdict)
+    assert.are.equal("quest_starter_done", rule)
   end)
 
   it("green with single quest completed, shows name and level in detail", function()
@@ -1824,16 +1845,17 @@ describe("Outleveled consumables", function()
     end)
   end)
 
-  it("from level 55 the gap is 15, so the level 45 stuff holds until 60", function()
+  it("from level 55 the gap is 16, so the level 45 stuff holds until 61", function()
     local function late(level, better) return judged(consumable({ reqLevel = 45 }), level, better) end
     assert.is_nil(late(54, true))
     assert.is_nil(late(55, true))
     assert.is_nil(late(59, true))
-    assert.are.equal("yellow", late(60, true))
-    assert.is_nil(judged(consumable({ reqLevel = 46 }), 60, true))
-    -- the same 15 with nothing better in the bags
-    assert.is_nil(late(59, false))
-    assert.are.equal("yellow", late(60, false))
+    assert.is_nil(late(60, true))
+    assert.are.equal("yellow", late(61, true))
+    assert.is_nil(judged(consumable({ reqLevel = 46 }), 61, true))
+    -- nothing better in the bags: the same line
+    assert.is_nil(late(60, false))
+    assert.are.equal("yellow", late(61, false))
   end)
 
   it("never un-flags on the way to 55: what was flagged at 54 stays flagged", function()
@@ -2267,6 +2289,17 @@ describe("Items for a quest far below you", function()
     assert.are.equal("Quest is far below you", reason)
   end)
 
+  it("names the quest on the tooltip without giving advice: in your log, or not", function()
+    local inLog = MakeSpace.Verdict.Judge(questItem(), at(30))
+    assert.are.equal("yellow", inLog.verdict)
+    assert.are.equal("Outleveled quest", inLog.heading.title)
+    assert.are.equal("In your log: [5] Wolf Problem", inLog.heading.detail)
+
+    local away = MakeSpace.Verdict.Judge(questItem({ onOpenQuest = false }), at(30))
+    assert.are.equal("Outleveled quest", away.heading.title)
+    assert.are.equal("[5] Wolf Problem", away.heading.detail)
+  end)
+
   it("stays silent while the quest is within 10 levels", function()
     assert.is_nil((MakeSpace.Verdict.Evaluate(questItem(), at(14))))
   end)
@@ -2594,14 +2627,20 @@ describe("Yellow headings", function()
       { { "outleveled_gear", false, 30, 30, 45 },          "Low level gear (requires 30, you are 45)",     "Outleveled gear",     "Requires level 30, you are 45" },
       { { "outleveled_gear", true, 10, 5, 40 },  "Very low level gear (requires 10, you are 40)", "Outleveled gear",    "Requires level 10, you are 40" },
       { { "outleveled_gear", true, 0, 30, 60 },  "Very low item level (30 for level 60)",      "Outleveled gear",     "Item level 30" },
-      { { "quest_abandon" },                "Quest in your log is far below you", "Outleveled quest", "Consider abandoning it" },
-      { { "quest_not_worth" },              "Quest is far below you", "Outleveled quest", "Probably not worth it" },
+      { { "quest_abandon", "[10] Wolf Problem" },   "Quest in your log is far below you", "Outleveled quest", "In your log: [10] Wolf Problem" },
+      { { "quest_abandon" },                "Quest in your log is far below you", "Outleveled quest", "In your log" },
+      { { "quest_not_worth", "[10] Wolf Problem" }, "Quest is far below you", "Outleveled quest", "[10] Wolf Problem" },
+      { { "quest_not_worth" },              "Quest is far below you", "Outleveled quest", nil },
       { { "gray_worth", "4s 65c" },         "Cheapest gray, sells for 4s 65c",           "Gray worth selling",     "Cheapest gray, sells for 4s 65c" },
       { { "no_known_use", "3s" },           "Not used for any quest or recipe, sells for 3s", "No known use",   nil },
       { { "not_your_profession" },          "You don't have this profession",            "Not your profession", nil },
       { { "later_skill", "Alchemy", 126 },   "Needed later, at Alchemy 126",                "Needed later",             "Requires Alchemy 126" },
       { { "later_level", 30 },               "Needed later, at level 30",                   "Needed later",             "Requires level 30" },
       { { "later_used_from", "Mining", 175 }, "Needed later, from Mining 175",            "Needed later",             "Used from Mining 175" },
+      { { "later_quest", 55, "Far Quest" },  "Needed later, quest requires level 55",       "Needed later",             "Far Quest, from level 55" },
+      { { "later_quest", 55 },               "Needed later, quest requires level 55",       "Needed later",             "Requires level 55" },
+      { { "later_event", "Darkmoon Faire", "Vibrant Plumes" }, "Needed later, for a Darkmoon Faire quest", "Needed later", "Darkmoon Faire quest: Vibrant Plumes" },
+      { { "later_event", "seasonal event" }, "Needed later, for a seasonal event quest",    "Needed later",             "Seasonal event quest" },
       { { "outleveled_reagent", "Mining", 125 }, "Outleveled, Mining recipes use it up to 125", "Outleveled reagent", "Mining recipes use it up to 125" },
       { { "low_level_consumable", "food", 5, 30 }, "Outleveled food (level 5, you are 30)", "Outleveled food",    nil },
       { { "weak_bandage", 9 },               "Weak bandage, heals 9% of your health", "Weak bandage", "Heals 9% of your health" },
@@ -3447,7 +3486,7 @@ describe("Items for a quest far above you", function()
       assert.are.equal("Needed later, quest requires level 55", reason)
       assert.are.equal("distant_quest_item", rule)
       assert.are.equal("Needed later", heading.title)
-      assert.are.equal("[60] Far Quest", heading.detail)
+      assert.are.equal("Far Quest, from level 55", heading.detail)
     end)
   end)
 
@@ -3477,7 +3516,7 @@ describe("Items for a quest far above you", function()
       assert.are.equal("Needed later, for a Darkmoon Faire quest", reason)
       assert.are.equal("distant_quest_item", rule)
       assert.are.equal("Needed later", heading.title)
-      assert.are.equal("Darkmoon Faire: [60] Far Quest", heading.detail)
+      assert.are.equal("Darkmoon Faire quest: Far Quest", heading.detail)
       assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(questItem(), at(60))))
     end, { [5201] = "Darkmoon Faire" })
   end)
@@ -3486,7 +3525,7 @@ describe("Items for a quest far above you", function()
     withRequired(nil, function()
       local _, reason, _, _, _, heading = MakeSpace.Verdict.Evaluate(questItem(), at(60))
       assert.are.equal("Needed later, for a seasonal event quest", reason)
-      assert.are.equal("Seasonal event: [60] Far Quest", heading.detail)
+      assert.are.equal("Seasonal event quest: Far Quest", heading.detail)
     end, { [5201] = "seasonal event" })
   end)
 
@@ -3544,7 +3583,7 @@ describe("Items for a quest far above you", function()
       local item = questItem({ questItemQuestIDs = { 5201, 5203 }, openQuestIDs = { 5201, 5203 } })
       local _, reason, _, _, _, heading = MakeSpace.Verdict.Evaluate(item, at(30))
       assert.are.equal("Needed later, quest requires level 48", reason)
-      assert.are.equal("[60] Early Quest", heading.detail)
+      assert.are.equal("Early Quest, from level 48", heading.detail)
     end)
   end)
 
@@ -3577,7 +3616,7 @@ describe("Items for a quest far above you", function()
   end)
 
   it("is not shown in the bank", function()
-    local _, heading = MakeSpace.Verdict.Note("later_quest", 55, "[60] Far Quest")
+    local _, heading = MakeSpace.Verdict.Note("later_quest", 55, "Far Quest")
     local bank = MakeSpace.Verdict.ForBank({ verdict = "yellow", reason = "Needed later, quest requires level 55",
       rule = "distant_quest_item", heading = heading })
     assert.is_nil(bank.verdict)
@@ -3674,6 +3713,13 @@ describe("Old Auctionator readings only ever block", function()
   it("a low old reading does not block", function()
     local verdict = evaluate(thread({ stalePrice = 10, staleAge = 8 }))
     assert.are.equal("green", verdict)
+  end)
+
+  it("an old reading at the oldest age still used blocks when high and never makes a green", function()
+    local age = MakeSpace.Live and MakeSpace.Live.MAX_STALE_DAYS or 14
+    assert.is_nil((evaluate(thread({ stalePrice = 5000, staleAge = age }))))
+    -- low, it is only as good as the snapshot-free default for a vendor reagent: the same green as with no price
+    assert.are.equal((evaluate(thread({}))), (evaluate(thread({ stalePrice = 10, staleAge = age }))))
   end)
 end)
 
@@ -4665,7 +4711,8 @@ describe("A recipe you already know", function()
     local verdict, reason, _, _, rule, heading = MakeSpace.Verdict.Evaluate(recipe({ isBound = false }), state)
     assert.are.equal("yellow", verdict)
     assert.are.equal("recipe", rule)
-    assert.are.equal("Known recipe", heading.title)
+    assert.are.equal("Consider auctioning", heading.title)
+    assert.is_truthy(heading.hintsAuction)
     assert.is_truthy(reason:find("learned"))
   end)
 
@@ -4717,5 +4764,108 @@ describe("Items that are only read", function()
       local item = { id = 11483, classID = 12, subClassID = 0, quality = 1 }
       assert.is_nil((MakeSpace.Verdict.Evaluate(item, state)))
     end)
+  end)
+end)
+
+describe("Quest items that have a Use effect", function()
+  local state = { class = "Warrior", race = "Orc", level = 60, faction = "Horde",
+                  professionNames = {}, professionsKnown = true }
+  local function questItem(overrides)
+    local item = { id = 9810, classID = 12, quality = 1, isBound = true, bindType = 4,
+                   questItemQuestIDs = { 6570 }, openQuestIDs = {}, onOpenQuest = false,
+                   allQuestObjectivesCompleted = true }
+    for key, value in pairs(overrides or {}) do item[key] = value end
+    return item
+  end
+
+  it("a finished quest item without a Use effect is still green", function()
+    local verdict, _, _, _, rule = MakeSpace.Verdict.Evaluate(questItem(), state)
+    assert.are.equal("green", verdict)
+    assert.are.equal("quest_objective_done", rule)
+  end)
+
+  it("a finished quest item with a Use effect gets no verdict", function()
+    -- Extra-Dimensional Ghost Revealer, Lord Valthalak's Amulet: the quests are
+    -- done but the item still does something, so silence is the only safe answer.
+    assert.is_nil((MakeSpace.Verdict.Evaluate(questItem({ hasEffect = true }), state)))
+  end)
+
+  it("a Use effect also silences an item that several quests asked for", function()
+    local many = questItem({ hasEffect = true, questItemQuestIDs = { 8951, 8952, 9015 } })
+    assert.is_nil((MakeSpace.Verdict.Evaluate(many, state)))
+    local plain = questItem({ questItemQuestIDs = { 8951, 8952, 9015 } })
+    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(plain, state)))
+  end)
+
+  it("a wearable quest item with a Use effect gets no level-gap green either", function()
+    -- Amulet of Draconic Subversion: soulbound, an amulet, item level 1.
+    local amulet = questItem({ hasEffect = true, isEquippable = true, equipSlot = "INVTYPE_NECK",
+                               reqLevel = 0, itemLevel = 1 })
+    assert.is_nil((MakeSpace.Verdict.Evaluate(amulet, state)))
+  end)
+end)
+
+describe("A quest starter whose quest is done", function()
+  local state = { class = "Warrior", race = "Human", level = 35, faction = "Alliance",
+                  professionNames = {}, professionsKnown = true }
+  -- Titan Relic: it starts Lost Relic Carry and that quest also lists it, but a
+  -- later quest wants it too. Finishing the one we know of proves nothing.
+  local function relic(overrides)
+    local item = { id = 270865, classID = 12, quality = 1, isBound = true, bindType = 4,
+                   startsQuestID = 95810, startsQuestCompleted = true, startsQuestName = "Lost Relic Carry",
+                   questItemQuestIDs = { 95810 }, allQuestObjectivesCompleted = true,
+                   openQuestIDs = {}, onOpenQuest = false }
+    for key, value in pairs(overrides or {}) do item[key] = value end
+    return item
+  end
+
+  it("is a yellow hint, not a green, because a later quest may still want it", function()
+    local verdict, reason, _, _, rule, heading = MakeSpace.Verdict.Evaluate(relic(), state)
+    assert.are.equal("yellow", verdict)
+    assert.are.equal("quest_starter_done", rule)
+    assert.are.equal("Its quest is done, but a later quest may still want it", reason)
+    assert.are.equal("Later quests may want it", heading.title)
+    assert.is_truthy(heading.detail:find("(completed)", 1, true))
+  end)
+
+  it("stays green when the quest only hands the item out and nothing ever asks for it", function()
+    local note = relic({ questProvided = true, questItemQuestIDs = nil, allQuestObjectivesCompleted = nil })
+    local verdict, _, _, _, rule = MakeSpace.Verdict.Evaluate(note, state)
+    assert.are.equal("green", verdict)
+    assert.are.equal("quest_starter_done", rule)
+  end)
+
+  it("stays silent while the quest is not done", function()
+    assert.is_nil((MakeSpace.Verdict.Evaluate(relic({ startsQuestCompleted = false,
+      allQuestObjectivesCompleted = false, openQuestIDs = { 95810 } }), state)))
+  end)
+end)
+
+describe("Food and potions at the top of the game", function()
+  local function consumable(subClassID, reqLevel)
+    return { id = 13724, classID = 0, subClassID = subClassID, quality = 1, reqLevel = reqLevel,
+             itemLevel = 55, count = 20, restoresHealthOrMana = true, givesBuff = false }
+  end
+  local function at(level)
+    return { level = level, faction = "Horde", professionNames = {}, professionsKnown = true }
+  end
+
+  it("a level 45 food is not outleveled at 60: the best food still needs 45", function()
+    -- Enriched Manna Biscuit
+    assert.is_nil((MakeSpace.Verdict.Evaluate(consumable(5, 45), at(60))))
+  end)
+
+  it("a level 45 potion is not outleveled at 60 either", function()
+    assert.is_nil((MakeSpace.Verdict.Evaluate(consumable(1, 45), at(60))))
+  end)
+
+  it("a level 44 food is the first one flagged at 60", function()
+    local verdict, _, _, _, rule = MakeSpace.Verdict.Evaluate(consumable(5, 44), at(60))
+    assert.are.equal("yellow", verdict)
+    assert.are.equal("outleveled_consumable", rule)
+  end)
+
+  it("the line moves up only after 60: level 45 is flagged at 61", function()
+    assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(consumable(5, 45), at(61))))
   end)
 end)

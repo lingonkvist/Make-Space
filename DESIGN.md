@@ -19,7 +19,7 @@ Keep it short. An entry needs a reason, or it does not belong. When a test enfor
 | `verdict.lua` | Pure. `(item, state)` to a verdict from an ordered rule list (`RULES`). No game calls. |
 | `notes.lua` | The words of every yellow and green: reason, title, detail. |
 | `safety.lua` | Protections that veto a green (reagents, open quests, tools, Hearthstone). |
-| `auction.lua`, `curves.lua`, `live.lua`, `market.lua` | Auction snapshot, price curves, Auctionator live prices, region and faction. |
+| `auction.lua`, `curves.lua`, `live.lua`, `market.lua` | Auction snapshot, price curves, live prices (Auctionator, TradeSkillMaster), region and faction. |
 | `progress.lua` | Whether a profession is being leveled (idle or settling). |
 | `bank.lua` | What a verdict means once the item is banked. |
 | `makeroom.lua` | Pure plan for full bags and the loot window. |
@@ -71,6 +71,18 @@ Keep it short. An entry needs a reason, or it does not belong. When a test enfor
 - **A trinket is never called outleveled.** One is worn for what it does. A trinket the scanner read as plain is a missed Use line, not a dull trinket, and a wrong green is the costly mistake (0.7.6).
 - **Read-only items are a hand-kept list** (`data/read_only_items.lua`): lore books and manuals whose text is on any wiki. An entry needs no use effect, no quest it starts, no vendor value and no hand-in in the game data. It lifts only the item-class protections; a quest that still asks for the item keeps it safe (0.7.6).
 - **Artisan crates are in the known-use list.** A Waylaid Crate uses up crafted goods and becomes a Sealed Artisan Crate, handed in for the currency that buys profession recipes. They report `lootable=0` because they open by a spell, so the list is what explains their silence in the tooltip (0.7.6).
+- **Markets the player does not read are released at login.** All four auction files load with the addon, and a player reads one. After the market is chosen the other three are dropped, which frees about 1 MB of the addon's 3 MB; nothing is released when no market was chosen (0.7.7).
+- **A finished quest item with a Use effect is silent.** The quest being done says nothing about what the item does next (a ghost revealer, an amulet piece, a part combined later). The scanner reads the tooltip for every quest-class item, and a tooltip still loading counts as "has an effect", so the cost of a late read is silence, never a wrong green (0.7.7).
+- **A quest starter whose quest is done is yellow, not green,** unless the quest hands the item out itself or it is a library book. A later quest in a chain may still want it (Titan Relic). The objective rule defers to this one, since a later green would otherwise beat the hint (0.7.7).
+- **Gear in an equipment set never gets a green.** Read by item id from `C_EquipmentSet`; yellows still show. The scanner forgets the sets on `EQUIPMENT_SETS_CHANGED`, and an absent or failing API means no protection, not an error (0.7.7).
+- **Late-game consumables are outleveled 16 levels down,** not 15, from level 55: level 45 potions and food stay useful to 60, and the biscuit at 60 is no longer flagged (0.7.7).
+- **A manual can be tied to its quest.** `EXTRA_ITEM_QUESTS` in `tools/build_quest_items.py` keeps hand-made item to quest links, so the Crystal Pylon User's Manual (quest 4321) goes green with the normal `(completed)` line instead of a read-only entry (0.7.7).
+- **A known soulbound recipe shows no reason line,** since the game's own "Already known" says it. `/makespace why` keeps the words (0.7.7).
+- **Outleveled quest is two lines and gives no advice.** The item may be held for a quest you never took, so nothing says to abandon it. The detail names the quest, with "In your log:" when it is. Needed-later quest details say the accept level once, as "Name, from level N" (0.7.7).
+- **One name per command, and one list of setup facts.** `keep`, `flag`, `reset` and `dump` were second names for `mark none`, `mark yellow`, `mark default` and `report`, and were removed. `status` and `report` read the same fact list (`Commands.SetupFacts`), so a report carries everything `status` shows (0.7.7).
+- **Live prices come from Auctionator and TradeSkillMaster, in the order of a setting; the snapshot is only the fallback.** `/makespace prices auctionator|tsm` (`MakeSpaceDB.priceSource`, default Auctionator, which dates its prices) picks who is asked first; the other fills in when the first has no fresh price. Forever Companion was tried as a source (`GetAuctionEntry`), but no addon provides that API (OneForAll 6.6.0 does not), so it was removed.
+- **TradeSkillMaster counts as current, steady, age 0.** `TSM_API.GetCustomPriceValue("DBMarket", "i:<id>")` returns copper, and its data comes from the TSM desktop app with no public way to ask its age (TSM 4.15.10 keeps `downloadTime` and `lastSync` in private tables). We first read it as an old price that could never make a green, then reversed that: someone who runs TSM expects its prices, and the snapshot is the thing that is surely old. The cost is that a TSM price from a long-unsynced app is trusted like a current one; TSM warns its user at login when the app has not synced, and the setting lets a user put Auctionator, which dates its prices, first. DBMarket was chosen over DBMinBuyout because it leaves lone listings out, so it is steady by nature. Random-suffix items are skipped, since `i:<id>` is the base item. `TSM_API` is read with `rawget` since OneForAll reports it can raise on unknown names. Still to confirm in game (0.7.7).
+- **A recipe's start skill is a Cooking rule plus a hand list, because the client has no real one.** Forever's table has 1 for every recipe, so the yellow point stood in for the start and a recipe learned at 200 read "from 240". Cooking learns 40 below its yellow point (40 of 49 recipes against older data, and Forever listings agree), so the builder takes the yellow point minus 40, held at 1. Other professions show no steady offset and keep the yellow point. `MANUAL_STARTS` (by spell) beats the rule. It is a heuristic and errs low, so an item reads as usable a little early and never late. A Classic Era build was tried and has 1 there as well; trainer tables are not in the client data (0.7.7).
 - **The addon sits under Inventory in the AddOns list** (`## Category: Inventory`, the game's own name for bag, bank and guild bank addons) (0.7.6).
 - **A dot is checked against the button that carries it.** A bag addon that recycles a button for an empty slot never calls us, so a dot whose button shows no icon is hidden on every scan and again when the button is shown (0.7.6).
 
@@ -84,5 +96,8 @@ Keep it short. An entry needs a reason, or it does not belong. When a test enfor
 - **Merging partial stacks to free a slot.** Checked on two real inventories; nothing would have been freed.
 
 ## Open
+
+- **TSM as a price source.** It has no reading age that we have seen, so freshness could not be judged (0.7.7).
+- **`data/quest_items.lua` is about 395 KB** against the packager's 500 KB limit. A size check in the builder would catch growth.
 
 - **Sealed Artisan's Writ** (262890) has a spell that uses it up and says "a pending crafting order". It is silent for now. What it does is unconfirmed, so it is not in the known-use list.

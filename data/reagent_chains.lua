@@ -3,7 +3,7 @@
 -- what copper recipes do. Used so a material is never called outleveled
 -- while something made from it is still in demand. green_level is the
 -- skill where the last of those recipes turns green.
--- Generated from wago.tools DB2 build 1.60.1.70959. Do not edit by hand.
+-- Generated from wago.tools DB2 build 1.60.1.71139. Do not edit by hand.
 
 MakeSpace                      = MakeSpace or {}
 MakeSpace.Data                 = MakeSpace.Data or {}
@@ -111,7 +111,7 @@ MakeSpace.Data.ReagentChains = {
   [3358] = { { "Blacksmithing", 190, 200, 212, { "Alchemy" } }, { "Enchanting", 255, 255, 275, { "Alchemy" } }, { "Engineering", 175, 280, 290, { "Alchemy" } }, { "Tailoring", 185, 185, 200, { "Alchemy" } } },
   [3369] = { { "Alchemy", 305, 305, 325 }, { "Blacksmithing", 200, 200, 212, { "Alchemy" } }, { "Enchanting", 160, 160, 180, { "Alchemy" } }, { "Leatherworking", 170, 195, 205, { "Alchemy" } }, { "Tailoring", 135, 155, 170, { "Alchemy" } } },
   [3371] = { { "Alchemy", 120, 265, 285 }, { "Blacksmithing", 110, 270, 280, { "Alchemy" } }, { "Enchanting", 140, 320, 340, { "Alchemy" } }, { "Engineering", 25, 320, 330, { "Alchemy" } }, { "Leatherworking", 80, 195, 205, { "Alchemy" } }, { "Tailoring", 55, 270, 285, { "Alchemy" } }, { "Tailoring", 55, 55, 0, { "First Aid" } } },
-  [3372] = { { "Alchemy", 280, 315, 325 }, { "Blacksmithing", 150, 320, 330, { "Alchemy" } }, { "Cooking", 325, 325, 345, { "Alchemy" } }, { "Enchanting", 160, 320, 340, { "Alchemy" } }, { "Engineering", 145, 320, 330, { "Alchemy" } }, { "Leatherworking", 135, 275, 285, { "Alchemy" } }, { "Tailoring", 135, 270, 285, { "Alchemy" } }, { "Tailoring", 145, 145, 160, { "First Aid" } } },
+  [3372] = { { "Alchemy", 280, 315, 325 }, { "Blacksmithing", 150, 320, 330, { "Alchemy" } }, { "Cooking", 285, 285, 345, { "Alchemy" } }, { "Enchanting", 160, 320, 340, { "Alchemy" } }, { "Engineering", 145, 320, 330, { "Alchemy" } }, { "Leatherworking", 135, 275, 285, { "Alchemy" } }, { "Tailoring", 135, 270, 285, { "Alchemy" } }, { "Tailoring", 145, 145, 160, { "First Aid" } } },
   [3383] = {  },
   [3385] = {  },
   [3389] = { { "Leatherworking", 160, 160, 172 } },
@@ -198,7 +198,7 @@ MakeSpace.Data.ReagentChains = {
   [4603] = {  },
   [4605] = {  },
   [4611] = {  },
-  [4625] = { { "Cooking", 325, 325, 345, { "Alchemy" } }, { "Engineering", 235, 320, 330, { "Alchemy" } } },
+  [4625] = { { "Cooking", 285, 285, 345, { "Alchemy" } }, { "Engineering", 235, 320, 330, { "Alchemy" } } },
   [4655] = {  },
   [5051] = {  },
   [5082] = {  },
@@ -308,7 +308,7 @@ MakeSpace.Data.ReagentChains = {
   [9061] = { { "Engineering", 285, 320, 330 } },
   [9206] = {  },
   [9210] = {  },
-  [9260] = { { "Cooking", 325, 325, 345, { "Alchemy" } }, { "Engineering", 235, 320, 330, { "Alchemy" } } },
+  [9260] = { { "Cooking", 285, 285, 345, { "Alchemy" } }, { "Engineering", 235, 320, 330, { "Alchemy" } } },
   [9262] = {  },
   [10026] = {  },
   [10284] = {  },
@@ -697,7 +697,7 @@ MakeSpace.Data.ReagentChainsNear = {
   [3358] = { { "Blacksmithing", 190, 200, 212, { "Alchemy" } }, { "Enchanting", 255, 255, 275, { "Alchemy" } }, { "Engineering", 175, 280, 290, { "Alchemy" } }, { "Tailoring", 185, 185, 200, { "Alchemy" } } },
   [3369] = { { "Alchemy", 305, 305, 325 }, { "Blacksmithing", 200, 200, 212, { "Alchemy" } }, { "Enchanting", 160, 160, 180, { "Alchemy" } }, { "Leatherworking", 170, 195, 205, { "Alchemy" } }, { "Tailoring", 135, 155, 170, { "Alchemy" } } },
   [3371] = { { "Alchemy", 120, 265, 285 }, { "Blacksmithing", 110, 270, 280, { "Alchemy" } }, { "Enchanting", 140, 320, 340, { "Alchemy" } }, { "Engineering", 25, 320, 330, { "Alchemy" } }, { "Leatherworking", 80, 195, 205, { "Alchemy" } }, { "Tailoring", 55, 270, 285, { "Alchemy" } }, { "Tailoring", 55, 55, 0, { "First Aid" } } },
-  [3372] = { { "Alchemy", 280, 315, 325 }, { "Blacksmithing", 150, 320, 330, { "Alchemy" } }, { "Cooking", 325, 325, 345, { "Alchemy" } }, { "Enchanting", 160, 320, 340, { "Alchemy" } }, { "Engineering", 145, 320, 330, { "Alchemy" } }, { "Leatherworking", 135, 275, 285, { "Alchemy" } }, { "Tailoring", 135, 270, 285, { "Alchemy" } }, { "Tailoring", 145, 145, 160, { "First Aid" } } },
+  [3372] = { { "Alchemy", 280, 315, 325 }, { "Blacksmithing", 150, 320, 330, { "Alchemy" } }, { "Cooking", 285, 285, 345, { "Alchemy" } }, { "Enchanting", 160, 320, 340, { "Alchemy" } }, { "Engineering", 145, 320, 330, { "Alchemy" } }, { "Leatherworking", 135, 275, 285, { "Alchemy" } }, { "Tailoring", 135, 270, 285, { "Alchemy" } }, { "Tailoring", 145, 145, 160, { "First Aid" } } },
   [3383] = {  },
   [3385] = {  },
   [3389] = { { "Leatherworking", 160, 160, 172 } },
@@ -784,7 +784,7 @@ MakeSpace.Data.ReagentChainsNear = {
   [4603] = {  },
   [4605] = {  },
   [4611] = {  },
-  [4625] = { { "Cooking", 325, 325, 345, { "Alchemy" } }, { "Engineering", 235, 320, 330, { "Alchemy" } } },
+  [4625] = { { "Cooking", 285, 285, 345, { "Alchemy" } }, { "Engineering", 235, 320, 330, { "Alchemy" } } },
   [4655] = {  },
   [5051] = {  },
   [5082] = {  },
@@ -894,7 +894,7 @@ MakeSpace.Data.ReagentChainsNear = {
   [9061] = { { "Engineering", 285, 320, 330 } },
   [9206] = {  },
   [9210] = {  },
-  [9260] = { { "Cooking", 325, 325, 345, { "Alchemy" } }, { "Engineering", 235, 320, 330, { "Alchemy" } } },
+  [9260] = { { "Cooking", 285, 285, 345, { "Alchemy" } }, { "Engineering", 235, 320, 330, { "Alchemy" } } },
   [9262] = {  },
   [10026] = {  },
   [10284] = {  },

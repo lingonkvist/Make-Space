@@ -452,6 +452,9 @@ def parse_quests(source_path: Path) -> tuple[dict[int, list[str]], dict[int, Que
 # item is spent once the quest is done.
 EXTRA_ITEM_QUESTS: dict[int, set[int]] = {
     268520: {95124},  # Lamora's Key: Admiral Lamora
+    # Crystal Pylon User's Manual: handed out by Making Sense of It, and the pylons
+    # work without it. Tying it to the quest lets the finished quest decide.
+    11482: {4321},
 }
 
 

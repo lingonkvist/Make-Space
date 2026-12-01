@@ -2,7 +2,7 @@
 -- For each reagent item: which professions use it, how many
 -- recipes, the skill range they are learnable at, and the skill
 -- where the last of them turns green (0 when unknown).
--- Generated from wago.tools DB2 build 1.60.1.70959. Do not edit by hand.
+-- Generated from wago.tools DB2 build 1.60.1.71139. Do not edit by hand.
 --
 -- 586 reagent items across 9 professions.
 
@@ -43,7 +43,7 @@ MakeSpace.Data.ReagentProfessions = {
   [13512] = { { "Alchemy", 1, 315, 315, 322 }, { "Blacksmithing", 5, 320, 320, 330 } },  -- Flask of Supreme Power
 
   -- Alchemy, Blacksmithing, Cooking, Enchanting, Leatherworking
-  [5637] = { { "Alchemy", 1, 195, 195, 215 }, { "Blacksmithing", 3, 175, 185, 197 }, { "Cooking", 1, 185, 185, 190 }, { "Enchanting", 2, 195, 200, 217 }, { "Leatherworking", 2, 150, 155, 165 } },  -- Large Fang
+  [5637] = { { "Alchemy", 1, 195, 195, 215 }, { "Blacksmithing", 3, 175, 185, 197 }, { "Cooking", 1, 145, 145, 190 }, { "Enchanting", 2, 195, 200, 217 }, { "Leatherworking", 2, 150, 155, 165 } },  -- Large Fang
 
   -- Alchemy, Blacksmithing, Enchanting
   [234006] = { { "Alchemy", 1, 315, 315, 322 }, { "Blacksmithing", 3, 320, 320, 330 }, { "Enchanting", 2, 320, 320, 340 } },
@@ -97,25 +97,25 @@ MakeSpace.Data.ReagentProfessions = {
   [3824] = { { "Alchemy", 1, 305, 305, 325 }, { "Blacksmithing", 1, 200, 200, 212 }, { "Leatherworking", 3, 170, 195, 205 }, { "Tailoring", 1, 155, 155, 170 } },  -- Shadow Oil
 
   -- Alchemy, Cooking
-  [730] = { { "Alchemy", 6, 55, 290, 310 }, { "Cooking", 2, 115, 220, 230 } },  -- Murloc Eye
-  [785] = { { "Alchemy", 11, 30, 145, 165 }, { "Cooking", 1, 105, 105, 115 } },  -- Mageroyal
-  [3818] = { { "Alchemy", 9, 145, 220, 240 }, { "Cooking", 1, 195, 195, 215 } },  -- Fadeleaf
-  [3821] = { { "Alchemy", 15, 155, 255, 275 }, { "Cooking", 1, 215, 215, 235 } },  -- Goldthorn
-  [6522] = { { "Alchemy", 1, 120, 120, 140 }, { "Cooking", 1, 125, 125, 145 } },  -- Deviate Fish
-  [13465] = { { "Alchemy", 11, 250, 320, 325 }, { "Cooking", 1, 260, 260, 275 } },  -- Mountain Silversage
+  [730] = { { "Alchemy", 6, 55, 290, 310 }, { "Cooking", 2, 75, 180, 230 } },  -- Murloc Eye
+  [785] = { { "Alchemy", 11, 30, 145, 165 }, { "Cooking", 1, 65, 65, 115 } },  -- Mageroyal
+  [3818] = { { "Alchemy", 9, 145, 220, 240 }, { "Cooking", 1, 155, 155, 215 } },  -- Fadeleaf
+  [3821] = { { "Alchemy", 15, 155, 255, 275 }, { "Cooking", 1, 175, 175, 235 } },  -- Goldthorn
+  [6522] = { { "Alchemy", 1, 120, 120, 140 }, { "Cooking", 1, 85, 85, 145 } },  -- Deviate Fish
+  [13465] = { { "Alchemy", 11, 250, 320, 325 }, { "Cooking", 1, 220, 220, 275 } },  -- Mountain Silversage
 
   -- Alchemy, Cooking, Enchanting
-  [2452] = { { "Alchemy", 6, 80, 165, 185 }, { "Cooking", 1, 100, 100, 120 }, { "Enchanting", 1, 320, 320, 340 } },  -- Swiftthistle
+  [2452] = { { "Alchemy", 6, 80, 165, 185 }, { "Cooking", 1, 60, 60, 120 }, { "Enchanting", 1, 320, 320, 340 } },  -- Swiftthistle
 
   -- Alchemy, Cooking, Enchanting, First Aid
-  [8838] = { { "Alchemy", 11, 205, 290, 300 }, { "Cooking", 1, 220, 220, 235 }, { "Enchanting", 1, 245, 245, 265 }, { "First Aid", 1, 230, 230, 250 } },  -- Sungrass
+  [8838] = { { "Alchemy", 11, 205, 290, 300 }, { "Cooking", 1, 180, 180, 235 }, { "Enchanting", 1, 245, 245, 265 }, { "First Aid", 1, 230, 230, 250 } },  -- Sungrass
 
   -- Alchemy, Cooking, Engineering
-  [4402] = { { "Alchemy", 1, 210, 210, 230 }, { "Cooking", 2, 215, 240, 260 }, { "Engineering", 1, 125, 125, 150 } },  -- Small Flame Sac
+  [4402] = { { "Alchemy", 1, 210, 210, 230 }, { "Cooking", 2, 175, 200, 260 }, { "Engineering", 1, 125, 125, 150 } },  -- Small Flame Sac
 
   -- Alchemy, Cooking, First Aid
-  [2447] = { { "Alchemy", 10, 10, 80, 100 }, { "Cooking", 1, 30, 30, 37 }, { "First Aid", 1, 55, 55, 75 } },  -- Peacebloom
-  [3357] = { { "Alchemy", 5, 85, 210, 230 }, { "Cooking", 1, 155, 155, 170 }, { "First Aid", 1, 175, 175, 195 } },  -- Liferoot
+  [2447] = { { "Alchemy", 10, 10, 80, 100 }, { "Cooking", 1, 1, 1, 37 }, { "First Aid", 1, 55, 55, 75 } },  -- Peacebloom
+  [3357] = { { "Alchemy", 5, 85, 210, 230 }, { "Cooking", 1, 115, 115, 170 }, { "First Aid", 1, 175, 175, 195 } },  -- Liferoot
 
   -- Alchemy, Enchanting
   [3819] = { { "Alchemy", 8, 135, 285, 287 }, { "Enchanting", 1, 210, 210, 230 } },  -- Wintersbite
@@ -217,7 +217,7 @@ MakeSpace.Data.ReagentProfessions = {
   [273127] = { { "Blacksmithing", 1, 300, 300, 0 } },  -- Golem Heart
 
   -- Blacksmithing, Cooking, Leatherworking
-  [8146] = { { "Blacksmithing", 5, 320, 320, 330 }, { "Cooking", 1, 255, 255, 262 }, { "Leatherworking", 1, 220, 220, 230 } },  -- Wicked Claw
+  [8146] = { { "Blacksmithing", 5, 320, 320, 330 }, { "Cooking", 1, 215, 215, 262 }, { "Leatherworking", 1, 220, 220, 230 } },  -- Wicked Claw
 
   -- Blacksmithing, Enchanting
   [7081] = { { "Blacksmithing", 2, 245, 260, 272 }, { "Enchanting", 1, 285, 285, 305 } },  -- Breath of Wind
@@ -285,7 +285,7 @@ MakeSpace.Data.ReagentProfessions = {
   [251290] = { { "Blacksmithing", 17, 310, 320, 330 }, { "Engineering", 5, 310, 320, 330 } },  -- Legionite Bar
 
   -- Blacksmithing, Engineering, First Aid, Leatherworking, Tailoring
-  [4304] = { { "Blacksmithing", 15, 215, 260, 272 }, { "Engineering", 12, 225, 265, 275 }, { "First Aid", 1, 220, 220, 250 }, { "Leatherworking", 79, 185, 255, 265 }, { "Tailoring", 5, 190, 220, 235 } },  -- Thick Leather
+  [4304] = { { "Blacksmithing", 15, 215, 260, 272 }, { "Engineering", 12, 225, 265, 275 }, { "First Aid", 1, 220, 220, 250 }, { "Leatherworking", 80, 170, 255, 265 }, { "Tailoring", 5, 190, 220, 235 } },  -- Thick Leather
   [4338] = { { "Blacksmithing", 5, 200, 240, 252 }, { "Engineering", 4, 200, 255, 265 }, { "First Aid", 2, 210, 240, 270 }, { "Leatherworking", 1, 205, 205, 215 }, { "Tailoring", 1, 145, 145, 147 } },  -- Mageweave Cloth
 
   -- Blacksmithing, Engineering, First Aid, Tailoring
@@ -353,117 +353,117 @@ MakeSpace.Data.ReagentProfessions = {
   [20520] = { { "Blacksmithing", 4, 320, 320, 330 }, { "Tailoring", 4, 260, 300, 315 } },  -- Dark Rune
 
   -- Cooking
-  [723] = { { "Cooking", 1, 90, 90, 110 } },  -- Goretusk Liver
-  [729] = { { "Cooking", 1, 115, 115, 135 } },  -- Stringy Vulture Meat
-  [731] = { { "Cooking", 1, 115, 115, 135 } },  -- Goretusk Snout
-  [769] = { { "Cooking", 2, 45, 200, 215 } },  -- Chunk of Boar Meat
-  [1015] = { { "Cooking", 2, 140, 165, 185 } },  -- Lean Wolf Flank
-  [1080] = { { "Cooking", 1, 135, 135, 155 } },  -- Tough Condor Meat
-  [1081] = { { "Cooking", 1, 135, 135, 155 } },  -- Crisp Spider Meat
-  [1179] = { { "Cooking", 5, 75, 265, 285 } },  -- Ice Cold Milk
-  [1205] = { { "Cooking", 2, 135, 155, 170 } },  -- Melon Juice
-  [1645] = { { "Cooking", 2, 215, 220, 235 } },  -- Moonberry Juice
-  [1708] = { { "Cooking", 2, 185, 195, 215 } },  -- Sweet Nectar
-  [2251] = { { "Cooking", 1, 150, 150, 170 } },  -- Gooey Spider Leg
-  [2672] = { { "Cooking", 2, 45, 50, 70 } },  -- Stringy Wolf Meat
-  [2673] = { { "Cooking", 1, 90, 90, 110 } },  -- Coyote Meat
-  [2674] = { { "Cooking", 1, 115, 115, 135 } },  -- Crawler Meat
-  [2675] = { { "Cooking", 2, 40, 125, 145 } },  -- Crawler Claw
-  [2677] = { { "Cooking", 2, 120, 130, 150 } },  -- Boar Ribs
-  [2886] = { { "Cooking", 1, 60, 60, 80 } },  -- Crag Boar Rib
-  [2894] = { { "Cooking", 1, 60, 60, 80 } },  -- Rhapsody Malt
-  [2924] = { { "Cooking", 1, 120, 120, 140 } },  -- Crocolisk Meat
-  [3172] = { { "Cooking", 1, 100, 100, 120 } },  -- Boar Intestines
-  [3173] = { { "Cooking", 2, 80, 100, 120 } },  -- Bear Meat
-  [3404] = { { "Cooking", 3, 215, 290, 300 } },  -- Buzzard Wing
-  [3667] = { { "Cooking", 2, 160, 160, 180 } },  -- Tender Crocolisk Meat
-  [3685] = { { "Cooking", 2, 35, 170, 190 } },  -- Raptor Egg
-  [3712] = { { "Cooking", 3, 215, 290, 300 } },  -- Turtle Meat
-  [3730] = { { "Cooking", 3, 150, 280, 295 } },  -- Big Bear Meat
-  [3731] = { { "Cooking", 2, 175, 190, 210 } },  -- Lion Meat
-  [4536] = { { "Cooking", 2, 90, 215, 235 } },  -- Shiny Red Apple
-  [4603] = { { "Cooking", 2, 265, 290, 300 } },  -- Raw Spotted Yellowtail
-  [4655] = { { "Cooking", 1, 215, 215, 235 } },  -- Giant Clam Meat
-  [5051] = { { "Cooking", 1, 130, 130, 150 } },  -- Dig Rat
-  [5465] = { { "Cooking", 1, 50, 50, 70 } },  -- Small Spider Leg
-  [5466] = { { "Cooking", 1, 60, 60, 80 } },  -- Scorpid Stinger
-  [5467] = { { "Cooking", 1, 75, 75, 95 } },  -- Kodo Meat
-  [5468] = { { "Cooking", 1, 90, 90, 110 } },  -- Soft Frenzy Flesh
-  [5469] = { { "Cooking", 1, 90, 90, 110 } },  -- Strider Meat
-  [5470] = { { "Cooking", 1, 140, 140, 160 } },  -- Thunder Lizard Tail
-  [5471] = { { "Cooking", 3, 150, 280, 295 } },  -- Stag Meat
-  [5503] = { { "Cooking", 2, 90, 130, 150 } },  -- Clam Meat
-  [5504] = { { "Cooking", 1, 165, 165, 185 } },  -- Tangy Clam Meat
-  [6289] = { { "Cooking", 1, 90, 90, 110 } },  -- Raw Longjaw Mud Snapper
-  [6291] = { { "Cooking", 1, 45, 45, 65 } },  -- Raw Brilliant Smallfish
-  [6303] = { { "Cooking", 1, 45, 45, 65 } },  -- Raw Slitherskin Mackerel
-  [6308] = { { "Cooking", 1, 140, 140, 160 } },  -- Raw Bristle Whisker Catfish
-  [6317] = { { "Cooking", 1, 90, 90, 110 } },  -- Raw Loch Frenzy
-  [6361] = { { "Cooking", 1, 90, 90, 110 } },  -- Raw Rainbow Fin Albacore
-  [6362] = { { "Cooking", 2, 190, 290, 300 } },  -- Raw Rockscale Cod
-  [6889] = { { "Cooking", 5, 30, 80, 95 } },  -- Small Egg
-  [7974] = { { "Cooking", 2, 265, 280, 295 } },  -- Zesty Clam Meat
-  [8365] = { { "Cooking", 1, 215, 215, 235 } },  -- Raw Mithril Head Trout
-  [8766] = { { "Cooking", 2, 255, 260, 275 } },  -- Morning Glory Dew
-  [8959] = { { "Cooking", 1, 210, 210, 215 } },  -- Raw Spinefin Halibut
-  [10284] = { { "Cooking", 4, 30, 300, 0 } },  -- Simple Flour
-  [12037] = { { "Cooking", 4, 145, 240, 260 } },  -- Mystery Meat
-  [12184] = { { "Cooking", 6, 115, 290, 300 } },  -- Raptor Flesh
-  [12202] = { { "Cooking", 3, 215, 280, 295 } },  -- Tiger Meat
-  [12203] = { { "Cooking", 3, 215, 285, 300 } },  -- Red Wolf Meat
-  [12204] = { { "Cooking", 2, 145, 240, 260 } },  -- Heavy Kodo Meat
-  [12205] = { { "Cooking", 1, 240, 240, 260 } },  -- White Spider Meat
-  [12206] = { { "Cooking", 2, 220, 265, 285 } },  -- Tender Crab Meat
-  [12207] = { { "Cooking", 3, 195, 265, 285 } },  -- Giant Egg
-  [12208] = { { "Cooking", 1, 265, 265, 285 } },  -- Tender Wolf Meat
-  [12223] = { { "Cooking", 2, 45, 280, 295 } },  -- Meaty Bat Wing
-  [13754] = { { "Cooking", 1, 265, 265, 285 } },  -- Raw Glossy Mightfish
-  [13755] = { { "Cooking", 1, 280, 280, 300 } },  -- Raw Winter Squid
-  [13756] = { { "Cooking", 1, 280, 280, 300 } },  -- Raw Summer Bass
-  [13758] = { { "Cooking", 2, 265, 325, 345 } },  -- Raw Redgill
-  [13759] = { { "Cooking", 1, 290, 290, 310 } },  -- Raw Nightfin Snapper
-  [13760] = { { "Cooking", 1, 290, 290, 310 } },  -- Raw Sunscale Salmon
-  [13888] = { { "Cooking", 3, 290, 325, 345 } },  -- Darkclaw Lobster
-  [13889] = { { "Cooking", 1, 315, 315, 335 } },  -- Raw Whitescale Salmon
-  [13890] = { { "Cooking", 1, 245, 245, 250 } },  -- Raw Plated Armorfish
-  [13893] = { { "Cooking", 1, 315, 315, 335 } },  -- Large Raw Mightfish
-  [17194] = { { "Cooking", 2, 45, 75, 95 } },  -- Holiday Spices
-  [17196] = { { "Cooking", 1, 75, 75, 95 } },  -- Holiday Spirits
-  [18255] = { { "Cooking", 1, 315, 315, 335 } },  -- Runn Tum Tuber
-  [20424] = { { "Cooking", 1, 325, 325, 345 } },  -- Sandworm Meat
-  [21024] = { { "Cooking", 1, 325, 325, 345 } },  -- Chimaerok Tenderloin
-  [21071] = { { "Cooking", 1, 120, 120, 140 } },  -- Raw Sagefish
-  [21153] = { { "Cooking", 1, 215, 215, 235 } },  -- Raw Greater Sagefish
-  [227813] = { { "Cooking", 1, 325, 325, 345 } },
-  [239016] = { { "Cooking", 3, 260, 260, 270 } },  -- Holy Salts
-  [239017] = { { "Cooking", 2, 290, 290, 300 } },  -- Exquisite Spices
-  [249796] = { { "Cooking", 1, 280, 280, 282 } },  -- Hyjal Berries
-  [251524] = { { "Cooking", 1, 125, 125, 145 } },  -- Whimsyfin
-  [272941] = { { "Cooking", 1, 205, 205, 0 } },  -- Thick Logs
+  [723] = { { "Cooking", 1, 50, 50, 110 } },  -- Goretusk Liver
+  [729] = { { "Cooking", 1, 75, 75, 135 } },  -- Stringy Vulture Meat
+  [731] = { { "Cooking", 1, 75, 75, 135 } },  -- Goretusk Snout
+  [769] = { { "Cooking", 2, 5, 160, 215 } },  -- Chunk of Boar Meat
+  [1015] = { { "Cooking", 2, 100, 125, 185 } },  -- Lean Wolf Flank
+  [1080] = { { "Cooking", 1, 95, 95, 155 } },  -- Tough Condor Meat
+  [1081] = { { "Cooking", 1, 95, 95, 155 } },  -- Crisp Spider Meat
+  [1179] = { { "Cooking", 5, 35, 225, 285 } },  -- Ice Cold Milk
+  [1205] = { { "Cooking", 2, 95, 115, 170 } },  -- Melon Juice
+  [1645] = { { "Cooking", 2, 175, 180, 235 } },  -- Moonberry Juice
+  [1708] = { { "Cooking", 2, 145, 155, 215 } },  -- Sweet Nectar
+  [2251] = { { "Cooking", 1, 110, 110, 170 } },  -- Gooey Spider Leg
+  [2672] = { { "Cooking", 2, 5, 10, 70 } },  -- Stringy Wolf Meat
+  [2673] = { { "Cooking", 1, 50, 50, 110 } },  -- Coyote Meat
+  [2674] = { { "Cooking", 1, 75, 75, 135 } },  -- Crawler Meat
+  [2675] = { { "Cooking", 2, 1, 85, 145 } },  -- Crawler Claw
+  [2677] = { { "Cooking", 2, 80, 90, 150 } },  -- Boar Ribs
+  [2886] = { { "Cooking", 1, 20, 20, 80 } },  -- Crag Boar Rib
+  [2894] = { { "Cooking", 1, 20, 20, 80 } },  -- Rhapsody Malt
+  [2924] = { { "Cooking", 1, 80, 80, 140 } },  -- Crocolisk Meat
+  [3172] = { { "Cooking", 1, 60, 60, 120 } },  -- Boar Intestines
+  [3173] = { { "Cooking", 2, 40, 60, 120 } },  -- Bear Meat
+  [3404] = { { "Cooking", 3, 175, 250, 300 } },  -- Buzzard Wing
+  [3667] = { { "Cooking", 2, 120, 120, 180 } },  -- Tender Crocolisk Meat
+  [3685] = { { "Cooking", 2, 1, 130, 190 } },  -- Raptor Egg
+  [3712] = { { "Cooking", 3, 175, 250, 300 } },  -- Turtle Meat
+  [3730] = { { "Cooking", 3, 110, 240, 295 } },  -- Big Bear Meat
+  [3731] = { { "Cooking", 2, 135, 150, 210 } },  -- Lion Meat
+  [4536] = { { "Cooking", 2, 50, 175, 235 } },  -- Shiny Red Apple
+  [4603] = { { "Cooking", 2, 225, 250, 300 } },  -- Raw Spotted Yellowtail
+  [4655] = { { "Cooking", 1, 175, 175, 235 } },  -- Giant Clam Meat
+  [5051] = { { "Cooking", 1, 90, 90, 150 } },  -- Dig Rat
+  [5465] = { { "Cooking", 1, 10, 10, 70 } },  -- Small Spider Leg
+  [5466] = { { "Cooking", 1, 20, 20, 80 } },  -- Scorpid Stinger
+  [5467] = { { "Cooking", 1, 35, 35, 95 } },  -- Kodo Meat
+  [5468] = { { "Cooking", 1, 50, 50, 110 } },  -- Soft Frenzy Flesh
+  [5469] = { { "Cooking", 1, 50, 50, 110 } },  -- Strider Meat
+  [5470] = { { "Cooking", 1, 100, 100, 160 } },  -- Thunder Lizard Tail
+  [5471] = { { "Cooking", 3, 110, 240, 295 } },  -- Stag Meat
+  [5503] = { { "Cooking", 2, 50, 90, 150 } },  -- Clam Meat
+  [5504] = { { "Cooking", 1, 125, 125, 185 } },  -- Tangy Clam Meat
+  [6289] = { { "Cooking", 1, 50, 50, 110 } },  -- Raw Longjaw Mud Snapper
+  [6291] = { { "Cooking", 1, 5, 5, 65 } },  -- Raw Brilliant Smallfish
+  [6303] = { { "Cooking", 1, 5, 5, 65 } },  -- Raw Slitherskin Mackerel
+  [6308] = { { "Cooking", 1, 100, 100, 160 } },  -- Raw Bristle Whisker Catfish
+  [6317] = { { "Cooking", 1, 50, 50, 110 } },  -- Raw Loch Frenzy
+  [6361] = { { "Cooking", 1, 50, 50, 110 } },  -- Raw Rainbow Fin Albacore
+  [6362] = { { "Cooking", 2, 150, 250, 300 } },  -- Raw Rockscale Cod
+  [6889] = { { "Cooking", 5, 1, 40, 95 } },  -- Small Egg
+  [7974] = { { "Cooking", 2, 225, 240, 295 } },  -- Zesty Clam Meat
+  [8365] = { { "Cooking", 1, 175, 175, 235 } },  -- Raw Mithril Head Trout
+  [8766] = { { "Cooking", 2, 215, 220, 275 } },  -- Morning Glory Dew
+  [8959] = { { "Cooking", 1, 170, 170, 215 } },  -- Raw Spinefin Halibut
+  [10284] = { { "Cooking", 4, 1, 260, 0 } },  -- Simple Flour
+  [12037] = { { "Cooking", 4, 105, 200, 260 } },  -- Mystery Meat
+  [12184] = { { "Cooking", 6, 75, 250, 300 } },  -- Raptor Flesh
+  [12202] = { { "Cooking", 3, 175, 240, 295 } },  -- Tiger Meat
+  [12203] = { { "Cooking", 3, 175, 245, 300 } },  -- Red Wolf Meat
+  [12204] = { { "Cooking", 2, 105, 200, 260 } },  -- Heavy Kodo Meat
+  [12205] = { { "Cooking", 1, 200, 200, 260 } },  -- White Spider Meat
+  [12206] = { { "Cooking", 2, 180, 225, 285 } },  -- Tender Crab Meat
+  [12207] = { { "Cooking", 3, 155, 225, 285 } },  -- Giant Egg
+  [12208] = { { "Cooking", 1, 225, 225, 285 } },  -- Tender Wolf Meat
+  [12223] = { { "Cooking", 2, 5, 240, 295 } },  -- Meaty Bat Wing
+  [13754] = { { "Cooking", 1, 225, 225, 285 } },  -- Raw Glossy Mightfish
+  [13755] = { { "Cooking", 1, 240, 240, 300 } },  -- Raw Winter Squid
+  [13756] = { { "Cooking", 1, 240, 240, 300 } },  -- Raw Summer Bass
+  [13758] = { { "Cooking", 2, 225, 285, 345 } },  -- Raw Redgill
+  [13759] = { { "Cooking", 1, 250, 250, 310 } },  -- Raw Nightfin Snapper
+  [13760] = { { "Cooking", 1, 250, 250, 310 } },  -- Raw Sunscale Salmon
+  [13888] = { { "Cooking", 3, 250, 285, 345 } },  -- Darkclaw Lobster
+  [13889] = { { "Cooking", 1, 275, 275, 335 } },  -- Raw Whitescale Salmon
+  [13890] = { { "Cooking", 1, 205, 205, 250 } },  -- Raw Plated Armorfish
+  [13893] = { { "Cooking", 1, 275, 275, 335 } },  -- Large Raw Mightfish
+  [17194] = { { "Cooking", 2, 5, 35, 95 } },  -- Holiday Spices
+  [17196] = { { "Cooking", 1, 35, 35, 95 } },  -- Holiday Spirits
+  [18255] = { { "Cooking", 1, 275, 275, 335 } },  -- Runn Tum Tuber
+  [20424] = { { "Cooking", 1, 285, 285, 345 } },  -- Sandworm Meat
+  [21024] = { { "Cooking", 1, 285, 285, 345 } },  -- Chimaerok Tenderloin
+  [21071] = { { "Cooking", 1, 80, 80, 140 } },  -- Raw Sagefish
+  [21153] = { { "Cooking", 1, 175, 175, 235 } },  -- Raw Greater Sagefish
+  [227813] = { { "Cooking", 1, 285, 285, 345 } },
+  [239016] = { { "Cooking", 3, 220, 220, 270 } },  -- Holy Salts
+  [239017] = { { "Cooking", 2, 250, 250, 300 } },  -- Exquisite Spices
+  [249796] = { { "Cooking", 1, 240, 240, 282 } },  -- Hyjal Berries
+  [251524] = { { "Cooking", 1, 85, 85, 145 } },  -- Whimsyfin
+  [272941] = { { "Cooking", 1, 165, 165, 0 } },  -- Thick Logs
 
   -- Cooking, Enchanting
-  [11291] = { { "Cooking", 1, 95, 95, 0 }, { "Enchanting", 17, 140, 320, 340 } },  -- Star Wood
+  [11291] = { { "Cooking", 1, 55, 55, 0 }, { "Enchanting", 17, 140, 320, 340 } },  -- Star Wood
 
   -- Cooking, Enchanting, First Aid, Leatherworking, Tailoring
-  [4470] = { { "Cooking", 2, 1, 25, 50 }, { "Enchanting", 6, 10, 140, 160 }, { "First Aid", 2, 140, 300, 0 }, { "Leatherworking", 1, 125, 125, 0 }, { "Tailoring", 2, 140, 300, 0 } },  -- Simple Wood
+  [4470] = { { "Cooking", 2, 1, 1, 50 }, { "Enchanting", 6, 10, 140, 160 }, { "First Aid", 2, 140, 300, 0 }, { "Leatherworking", 1, 125, 125, 0 }, { "Tailoring", 2, 140, 300, 0 } },  -- Simple Wood
 
   -- Cooking, Engineering
-  [9061] = { { "Cooking", 1, 325, 325, 345 }, { "Engineering", 7, 235, 295, 305 } },  -- Goblin Rocket Fuel
+  [9061] = { { "Cooking", 1, 285, 285, 345 }, { "Engineering", 7, 235, 295, 305 } },  -- Goblin Rocket Fuel
 
   -- Cooking, Engineering, First Aid
-  [159] = { { "Cooking", 10, 30, 315, 335 }, { "Engineering", 3, 130, 275, 285 }, { "First Aid", 1, 20, 20, 0 } },  -- Refreshing Spring Water
+  [159] = { { "Cooking", 10, 1, 275, 335 }, { "Engineering", 3, 130, 275, 285 }, { "First Aid", 1, 20, 20, 0 } },  -- Refreshing Spring Water
 
   -- Cooking, Engineering, Leatherworking
-  [8150] = { { "Cooking", 1, 325, 325, 345 }, { "Engineering", 1, 250, 250, 260 }, { "Leatherworking", 1, 175, 175, 0 } },  -- Deeprock Salt
+  [8150] = { { "Cooking", 1, 285, 285, 345 }, { "Engineering", 1, 250, 250, 260 }, { "Leatherworking", 1, 175, 175, 0 } },  -- Deeprock Salt
 
   -- Cooking, First Aid
-  [1468] = { { "Cooking", 2, 130, 135, 150 }, { "First Aid", 1, 160, 160, 190 } },  -- Murloc Fin
-  [1475] = { { "Cooking", 1, 30, 30, 37 }, { "First Aid", 1, 80, 80, 115 } },  -- Small Venom Sac
-  [2596] = { { "Cooking", 1, 215, 215, 235 }, { "First Aid", 1, 225, 225, 255 } },  -- Skin of Dwarven Stout
-  [2678] = { { "Cooking", 24, 30, 200, 215 }, { "First Aid", 3, 55, 90, 125 } },  -- Mild Spices
-  [2692] = { { "Cooking", 29, 130, 325, 345 }, { "First Aid", 4, 135, 295, 325 } },  -- Hot Spices
-  [3174] = { { "Cooking", 2, 100, 105, 120 }, { "First Aid", 1, 90, 90, 125 } },  -- Spider Ichor
-  [3713] = { { "Cooking", 27, 145, 325, 345 }, { "First Aid", 3, 160, 290, 310 } },  -- Soothing Spices
+  [1468] = { { "Cooking", 2, 90, 95, 150 }, { "First Aid", 1, 160, 160, 190 } },  -- Murloc Fin
+  [1475] = { { "Cooking", 1, 1, 1, 37 }, { "First Aid", 1, 80, 80, 115 } },  -- Small Venom Sac
+  [2596] = { { "Cooking", 1, 175, 175, 235 }, { "First Aid", 1, 225, 225, 255 } },  -- Skin of Dwarven Stout
+  [2678] = { { "Cooking", 24, 1, 160, 215 }, { "First Aid", 3, 55, 90, 125 } },  -- Mild Spices
+  [2692] = { { "Cooking", 29, 90, 285, 345 }, { "First Aid", 4, 135, 295, 325 } },  -- Hot Spices
+  [3174] = { { "Cooking", 2, 60, 65, 120 }, { "First Aid", 1, 90, 90, 125 } },  -- Spider Ichor
+  [3713] = { { "Cooking", 27, 105, 285, 345 }, { "First Aid", 3, 160, 290, 310 } },  -- Soothing Spices
 
   -- Enchanting
   [2289] = { { "Enchanting", 1, 225, 225, 245 } },  -- Scroll of Strength II
@@ -655,7 +655,7 @@ MakeSpace.Data.ReagentProfessions = {
   -- First Aid, Leatherworking, Tailoring
   [2321] = { { "First Aid", 1, 120, 120, 155 }, { "Leatherworking", 86, 70, 190, 200 }, { "Tailoring", 108, 55, 190, 205 } },  -- Fine Thread
   [4291] = { { "First Aid", 1, 220, 220, 250 }, { "Leatherworking", 41, 180, 230, 240 }, { "Tailoring", 47, 125, 220, 235 } },  -- Silken Thread
-  [8343] = { { "First Aid", 1, 280, 280, 310 }, { "Leatherworking", 59, 185, 270, 280 }, { "Tailoring", 94, 145, 250, 265 } },  -- Heavy Silken Thread
+  [8343] = { { "First Aid", 1, 280, 280, 310 }, { "Leatherworking", 60, 170, 270, 280 }, { "Tailoring", 94, 145, 250, 265 } },  -- Heavy Silken Thread
 
   -- Leatherworking
   [783] = { { "Leatherworking", 1, 50, 50, 60 } },  -- Light Hide

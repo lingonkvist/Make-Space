@@ -48,3 +48,22 @@ function MakeSpace.Market.Select(region, faction)
   data.AuctionAboveCap = market.AboveCap
   return key
 end
+
+--- Let go of the markets this player does not read. All four are loaded with the
+-- addon, and each holds a few hundred KB of tables. Nothing is released when no
+-- market was chosen, so a later Select can still find one.
+-- @return number how many markets were released
+function MakeSpace.Market.ReleaseUnused()
+  local data = MakeSpace.Data
+  local markets = data and data.AuctionMarkets
+  local chosen = data and data.AuctionMarket
+  if not (markets and chosen) then return 0 end
+  local released = 0
+  for key in pairs(markets) do
+    if key ~= chosen then
+      markets[key] = nil
+      released = released + 1
+    end
+  end
+  return released
+end

@@ -421,6 +421,19 @@ describe("tooltip basic output", function()
     assert.are.equal("Worth very little", plainCoins(tt.lines[2].text))
   end)
 
+  it("a known soulbound recipe shows no reason: the game's own Already known is above it", function()
+    MakeSpace.Data.ReagentProfessions = {}
+    MakeSpace.Scanner = {
+      GetResult = function()
+        return { verdict = "green", reason = MakeSpace.Notes.KNOWN_RECIPE_REASON, rule = "recipe" }
+      end,
+    }
+    local tt = makeTooltip("|cff...|Hitem:6470:...|h[Recipe: Test]|h|r", "ContainerFrame1", 0, 5)
+    MakeSpace.Tooltip.OnTooltipSetItem(tt)
+    assert.are.equal(1, #tt.lines)
+    assert.is_truthy(tt.lines[1].text:find("Safe to delete$"))
+  end)
+
   it("shows profession info even when scan result is nil", function()
     MakeSpace.Data = MakeSpace.Data or {}
     MakeSpace.Data.ReagentProfessions = {
@@ -842,7 +855,7 @@ describe("tooltip merged verdict lines", function()
       GetResult = function()
         return {
           verdict = "green",
-          reason = "Quest already completed"
+          reason = "Lost Necklace (completed)"
         }
       end,
     }
@@ -851,7 +864,7 @@ describe("tooltip merged verdict lines", function()
     MakeSpace.Tooltip.OnTooltipSetItem(tt)
 
     assert.are.equal(2, #tt.lines)
-    assert.are.equal("Quest already completed", tt.lines[2].text)
+    assert.are.equal("Lost Necklace (completed)", tt.lines[2].text)
   end)
 end)
 

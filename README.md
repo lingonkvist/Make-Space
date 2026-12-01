@@ -16,7 +16,7 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
 
 ### Green
 
-- Quest items whose quests are all done.
+- Quest items whose quests are all done, unless the item has a Use effect (those stay quiet).
 - Vendor-sold reagents for professions you do not have, and class reagents for other classes.
 - Bound gear 20 or more levels below you (rare and better stay yellow). Gear with a Use effect, proc or special Equip effect is left alone, and so is any trinket.
 - White armor your class cannot wear (yet), or that you have outgrown because you wear green or better in that slot.
@@ -24,7 +24,7 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
 - The cheapest gray. Deleting it lights the next. At a vendor, every gray that sells lights green (its price in the tooltip).
 - Trade goods that no recipe or quest uses.
 - Recipes you already know, when they are soulbound (nothing can use or sell them).
-- Lore books and manuals with no use: the Tale of I'lalai books and the Crystal Pylon User's Manual. A quest that still asks for one keeps it safe.
+- Lore books with no use: the Tale of I'lalai books. The Crystal Pylon User's Manual is tied to its quest, "Making Sense of It", and goes green with it. A quest that still asks for one keeps it safe.
 - Worth very little: recipes and reagents you cannot use (or have outleveled) when the auction pays too little to list and the whole slot sells for under 50c (5c per level above 10). A missing price never counts.
 - Tradable green gear (not for Enchanters) that auctions for about what a vendor pays: "Safe to vendor", with both prices shown.
 
@@ -35,24 +35,25 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
 - Unused trade goods or a gray that sell for a fair price.
 - Things to open: clams, loot bags, and lockboxes (for a rogue who can Pick Lock).
 - Recipes for a profession you do not have (unbound ones).
-- Recipes you already know that can still be traded: they may sell.
+- Recipes you already know that can still be traded: they may sell (`Consider auctioning`, with the price).
 - **Needed later:** recipes more than 25 skill points above you, and reagents more than 50 above you (25 once you have stopped leveling that profession for 6 hours). A profession counts as idle after 12 hours without a skill gain and a new play session. Also a reagent whose next use is far ahead once your skill is past an earlier one. A listed stack that costs next to nothing to buy again (about half the value where a gray stops being plain junk) gets a green instead: `Cheap to rebuy, used from Cooking 145`.
 - **Outleveled reagents:** once the last recipe that uses the item (directly, or through what it is turned into) has turned green. Copper bars stay safe while bronze still needs them. A quest that wants the item does not hold the hint back; the tooltip adds a quest row instead.
-- **Outleveled consumables:** food, drink, potions, elixirs, flasks and stat scrolls that need a level 10 or more below yours (15 from level 55). Food, drink and stat scrolls only when your bags hold a better one you can use. Potions say which to use instead: `Best for you: Major Healing Potion (level 45)`. Items with their own level limit, non-stat elixirs and food with an effect are left alone. A quest you could still take that wants the item is named under the hint.
+- **Outleveled consumables:** food, drink, potions, elixirs, flasks and stat scrolls that need a level 10 or more below yours (16 from level 55). Food, drink and stat scrolls only when your bags hold a better one you can use. Potions say which to use instead: `Best for you: Major Healing Potion (level 45)`. Items with their own level limit, non-stat elixirs and food with an effect are left alone. A quest you could still take that wants the item is named under the hint.
 - Bandages that heal under 20% of your health (`Heals 9% of your health`), with your best known bandage named when you have one.
 - Mana potions, drinks and Intellect scrolls for classes that cannot use them.
 - Dropped crafting materials that none of your professions use (once both primary slots are taken; not for Cooking, First Aid or Fishing materials).
+- Quest starters whose quest you finished, when something may still want them later: `Later quests may want it`. Items a quest only hands out are green as before.
 - Quest items for the other faction only.
 - Library books, with who to hand them in to.
 - Blood Shards on a Horde character: 4 to Mangletooth for a buff.
-- Items for a quest far below your level, or one you cannot accept for another 10 levels: needed later. Darkmoon Faire and holiday quest items get that hint at any level, naming the event.
+- Items for a quest far below your level (`Outleveled quest`, naming the quest and whether it is in your log), or one you cannot accept for another 10 levels (`Needed later`, `Far Quest, from level 55`). Darkmoon Faire and holiday quest items get that hint at any level, naming the event.
 - Anything you mark yellow yourself.
 
 A tradable green loses its dot when the auction pays clearly more than a vendor, and the tooltip says why in one line (`Vendor 5c, auction up to 8s`).
 
 ### Never a dot
 
-Anything that could still matter: reagents with a recipe use (apart from the hints above), items a quest needs or starts, profession tools, the Hearthstone, soul shards, containers, gems and keys, and ammo your class can use. Consumables get a dot only in the yellow cases above. Items you marked "No dot" never do.
+Anything that could still matter: reagents with a recipe use (apart from the hints above), items a quest needs or starts, profession tools, the Hearthstone, soul shards, containers, gems and keys, and ammo your class can use. Gear in an equipment set never gets a green. Consumables get a dot only in the yellow cases above. Items you marked "No dot" never do.
 
 ## Auction prices
 
@@ -62,12 +63,12 @@ Make Space ships auction data for Forever, so it can tell vendor trash from gear
 - **The price used** is the cheap end of each auction house (25th percentile), taken across the houses in your market. Lone high listings are trimmed, and gear with random suffixes (of the Eagle) is priced per version.
 - **Worth a trip** when 95% of the auction price (after the cut) clears the vendor price by a margin that grows smoothly with the vendor price, plus 1s for the trip. Otherwise the green stands.
 - **Enchanters** are never told to vendor green gear, since it can be disenchanted.
-- **Freshness.** After 14 days a price-based green is withheld, so an outdated addon goes quiet instead of wrong. From day 8 the login message counts the days left, and `/makespace status` shows the age. Items that cannot be auctioned, and items with a fresh Auctionator price, are unaffected.
+- **Freshness.** After 14 days a price-based green is withheld, so an outdated addon goes quiet instead of wrong. From day 8 the login message counts the days left, and `/makespace status` shows the age. Items that cannot be auctioned, and items with a live price from Auctionator or TradeSkillMaster, are unaffected.
 - **Refreshed with each release.** A weekly workflow opens a pull request with new prices. `tools/build_auction_prices.py` writes one file per region and faction in `data/`, because the packager skips files over 500 KB.
 
-### With Auctionator
+### With Auctionator or TradeSkillMaster
 
-If you run Auctionator, Make Space uses its live prices for items it saw in the last 3 days. The tooltip then says "auction about" instead of "auction up to".
+If you run Auctionator or TradeSkillMaster, Make Space uses their prices before its own snapshot, which is only the fallback. Auctionator is asked first, then TradeSkillMaster; `/makespace prices tsm` puts TradeSkillMaster first. The tooltip then says "auction about" instead of "auction up to".
 
 - Judged on the typical reading of the last 3 days, not the latest scan, so one lone listing never lifts the price.
 - Reaches further than the snapshot: blue gear can get "Safe to vendor", and items the snapshot cannot price can be judged.
@@ -76,7 +77,9 @@ If you run Auctionator, Make Space uses its live prices for items it saw in the 
 - A price must belong to exactly this item, and without a snapshot price it must be from today or yesterday.
 - A price 4 to 14 days old is not trusted to judge, but a clearly low one still stops a hint from suggesting the auction house.
 
-Without Auctionator, nothing changes.
+TradeSkillMaster gives its market value (`DBMarket`) with no age, and counts as current: its data comes from the TSM desktop app, and TSM itself warns you when the app has not synced. Random-suffix items are left to the snapshot.
+
+Without either addon, nothing changes.
 
 ## In the bank
 
@@ -102,11 +105,13 @@ Item links in chat get the blue info (what a crafting item is used for, which qu
 `/makespace` and `/bagwise` are the same.
 
 - **Alt-right-click** an item in your bags: **Default**, **Safe to delete**, **Worth a glance** or **No dot**. Marks are kept account-wide.
-- `/makespace mark green|yellow|none|default [item]`: the same as a command (`keep` = `mark none`, `flag` = `mark yellow`, `reset` = `mark default`). `[item]` is a shift-clicked link, an ID or a name.
+- `/makespace mark green|yellow|none|default [item]`: the same as a command. `[item]` is a shift-clicked link, an ID or a name.
 - `/makespace list`: your marked items.
 - `/makespace summary`: what the dots add up to, for example `9 green (2g 14s at a vendor), 5 yellow`.
+- `/makespace prices auctionator|tsm`: which addon's prices come first. The other fills in when the first has nothing, and the snapshot only when neither has.
+- `/makespace pulse`: turns the swell on sellable greens at a vendor on or off.
 - `/makespace why [item]`: why an item does or does not get a dot.
-- `/makespace report`: copyable report of your bags, verdicts and setup, for bug reports.
+- `/makespace report`: copyable report of your bags, verdicts and setup (everything `status` shows too), for bug reports.
 - `/makespace loot`: what the make-room plan sees (with a loot window open).
 - `/makespace status`, `bank`, `glow`: version and counts, what the bank looks like to Make Space, and a test of the delete glow.
 - `/makespace tiers`: checks the potion and bandage tiers behind `Best for you` against your game.

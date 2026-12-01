@@ -364,6 +364,54 @@ describe("Scanner: a Use effect that shows up late", function()
   end)
 end)
 
+describe("Scanner: a drink whose effect line shows up late", function()
+  local clock, line
+  local function scan()
+    setUp({ [0] = { { id = 1200 } } }, { [0] = 0 })
+    _G.UnitLevel = function() return 40 end
+    _G.GetTime = function() return clock end
+    local plain = _G.C_Container.GetContainerItemInfo
+    _G.C_Container.GetContainerItemInfo = function(bag, slot)
+      local info = plain(bag, slot)
+      if info then info.hyperlink = "|cffffffff|Hitem:1200::::::::40:::::::::|h[Spiced Bread]|h|r" end
+      return info
+    end
+    _G.UIParent = {}
+    _G.RETRIEVING_ITEM_INFO, _G.MakeSpaceSkillTipTextLeft1 = nil, nil
+    _G.MakeSpaceSkillTipTextLeft2 = { GetText = function() return line end }
+    _G.CreateFrame = function()
+      return { SetOwner = function() end, ClearLines = function() end,
+               SetBagItem = function() end, NumLines = function() return 2 end }
+    end
+    MakeSpace.Scanner.ClearTooltipCache()
+    MakeSpace.Scanner.ClearCache()
+  end
+  local function resultNow()
+    MakeSpace.Scanner.ScanAll()
+    return MakeSpace.Scanner.GetResult(0, 1)
+  end
+
+  it("tells a warrior it is no use once the line has filled in, with no reload", function()
+    clock, line = 0, "Requires Level 35"
+    scan()
+    assert.is_nil(resultNow().verdict)                 -- the effect line is not there yet
+    line, clock = "Use: Restores 835 mana over 30 sec. Must remain seated while drinking.", 5
+    local result = resultNow()
+    assert.are.equal("yellow", result.verdict)
+    assert.is_truthy(result.reason:find("have no mana", 1, true))
+  end)
+
+  it("keeps a plain answer once it has stayed plain for the whole wait", function()
+    clock, line = 0, "Requires Level 35"
+    scan()
+    assert.is_nil(resultNow().verdict)
+    clock = 31
+    assert.is_nil(resultNow().verdict)
+    line, clock = "Use: Restores 835 mana over 30 sec.", 40
+    assert.is_nil(resultNow().verdict)
+  end)
+end)
+
 describe("Scanner: a recipe you already know", function()
   local line
   local function scan(bound)
@@ -408,6 +456,151 @@ describe("Scanner: a recipe you already know", function()
     MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     assert.are.equal("green", MakeSpace.Scanner.GetResult(0, 1).verdict)
+  end)
+end)
+
+describe("Scanner: a finished quest item that you can use", function()
+  local line
+  local function scan()
+    setUp({ [0] = { { id = 1003, bound = true } } }, { [0] = 0 })
+    _G.C_QuestLog.IsQuestFlaggedCompleted = function() return true end
+    MakeSpace.Data.QuestItems = { [1003] = { 77 } }
+    MakeSpace.Data.QuestInfo = { [77] = { 1, 1, "Bounty" } }
+    _G.UIParent = {}
+    _G.RETRIEVING_ITEM_INFO, _G.MakeSpaceSkillTipTextLeft1 = nil, nil
+    _G.MakeSpaceSkillTipTextLeft2 = { GetText = function() return line end }
+    _G.CreateFrame = function()
+      return { SetOwner = function() end, ClearLines = function() end,
+               SetBagItem = function() end, NumLines = function() return 2 end }
+    end
+    MakeSpace.Scanner.ClearTooltipCache()
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    local result = MakeSpace.Scanner.GetResult(0, 1)
+    MakeSpace.Data.QuestItems, MakeSpace.Data.QuestInfo = {}, {}
+    return result
+  end
+
+  it("gets no verdict when the tooltip has a Use line, even though the quests are done", function()
+    line = "Use: Reveals the ghosts around you."
+    assert.is_nil(scan().verdict)
+  end)
+
+  it("is green when the tooltip has no Use line", function()
+    line = "Handed in at the inn."
+    assert.are.equal("green", scan().verdict)
+  end)
+
+  it("gets no verdict while the tooltip is still loading, never a green that may be wrong", function()
+    line = "Handed in at the inn."
+    local result
+    -- the client has not filled the tooltip in yet: its first line is the placeholder
+    _G.RETRIEVING_ITEM_INFO = "Retrieving item information"
+    setUp({ [0] = { { id = 1003, bound = true } } }, { [0] = 0 })
+    _G.C_QuestLog.IsQuestFlaggedCompleted = function() return true end
+    MakeSpace.Data.QuestItems = { [1003] = { 77 } }
+    MakeSpace.Data.QuestInfo = { [77] = { 1, 1, "Bounty" } }
+    _G.UIParent = {}
+    _G.MakeSpaceSkillTipTextLeft1 = { GetText = function() return _G.RETRIEVING_ITEM_INFO end }
+    _G.MakeSpaceSkillTipTextLeft2 = { GetText = function() return line end }
+    _G.CreateFrame = function()
+      return { SetOwner = function() end, ClearLines = function() end,
+               SetBagItem = function() end, NumLines = function() return 2 end }
+    end
+    MakeSpace.Scanner.ClearTooltipCache()
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    result = MakeSpace.Scanner.GetResult(0, 1)
+    MakeSpace.Data.QuestItems, MakeSpace.Data.QuestInfo = {}, {}
+    _G.RETRIEVING_ITEM_INFO, _G.MakeSpaceSkillTipTextLeft1 = nil, nil
+    assert.is_nil(result.verdict)
+  end)
+end)
+
+describe("Scanner: gear in an equipment set", function()
+  local sets
+  local function scan()
+    setUp({ [0] = { { id = 300 } } }, { [0] = 0 })
+    _G.C_EquipmentSet = {
+      GetEquipmentSetIDs = function() return { 7 } end,
+      GetItemIDs = function(setID) return sets[setID] or {} end,
+    }
+    MakeSpace.Scanner.ForgetEquipmentSets()
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    return MakeSpace.Scanner.GetResult(0, 1)
+  end
+
+  it("is green when no set holds it", function()
+    sets = { [7] = { [5] = 400 } }
+    assert.are.equal("green", scan().verdict)
+  end)
+
+  it("gets no verdict when a set holds it, whatever else would make it green", function()
+    sets = { [7] = { [5] = 300, [6] = 0, [7] = 1 } }
+    assert.is_nil(scan().verdict)
+  end)
+
+  it("is judged again once the set changes", function()
+    sets = { [7] = { [5] = 300 } }
+    assert.is_nil(scan().verdict)
+    sets = { [7] = { [5] = 400 } }
+    MakeSpace.Scanner.ForgetEquipmentSets()
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    assert.are.equal("green", MakeSpace.Scanner.GetResult(0, 1).verdict)
+  end)
+
+  it("protects the item once a set that was still loading fills in, with no event", function()
+    sets = { [7] = {} }
+    assert.are.equal("green", scan().verdict)
+    sets = { [7] = { [5] = 300 } }
+    MakeSpace.Scanner.ScanAll()
+    assert.is_nil(MakeSpace.Scanner.GetResult(0, 1).verdict)
+  end)
+
+  it("keeps the other sets when one set fails to read", function()
+    setUp({ [0] = { { id = 300 } } }, { [0] = 0 })
+    _G.C_EquipmentSet = {
+      GetEquipmentSetIDs = function() return { 6, 7 } end,
+      GetItemIDs = function(setID)
+        if setID == 6 then error("crashes for this set") end
+        return { [5] = 300 }
+      end,
+    }
+    MakeSpace.Scanner.ForgetEquipmentSets()
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    assert.is_nil(MakeSpace.Scanner.GetResult(0, 1).verdict)
+  end)
+
+  it("asks the client once per scan, not once per item", function()
+    local asked = 0
+    setUp({ [0] = { { id = 300 }, { id = 301 }, { id = 302 } } }, { [0] = 0 })
+    _G.C_EquipmentSet = {
+      GetEquipmentSetIDs = function() asked = asked + 1; return { 7 } end,
+      GetItemIDs = function() return {} end,
+    }
+    MakeSpace.Scanner.ForgetEquipmentSets()
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    assert.are.equal(1, asked)
+  end)
+
+  it("still scans when the client has no equipment sets or the call fails", function()
+    sets = {}
+    setUp({ [0] = { { id = 300 } } }, { [0] = 0 })
+    _G.C_EquipmentSet = nil
+    MakeSpace.Scanner.ForgetEquipmentSets()
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    assert.are.equal("green", MakeSpace.Scanner.GetResult(0, 1).verdict)
+    _G.C_EquipmentSet = { GetEquipmentSetIDs = function() error("not on this client") end }
+    MakeSpace.Scanner.ForgetEquipmentSets()
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    assert.are.equal("green", MakeSpace.Scanner.GetResult(0, 1).verdict)
+    _G.C_EquipmentSet = nil
   end)
 end)
 

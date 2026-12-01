@@ -359,6 +359,41 @@ local function questFinished(questID)
   return C_QuestLog.IsQuestFlaggedCompleted(questID) and true or false
 end
 
+-- Item IDs that your equipment sets hold. Only GetItemIDs is used: GetItemLocations
+-- is reported to crash Forever for some sets. A client without sets, or a call that
+-- fails, simply protects nothing. Sets can still be loading at login, so an empty
+-- answer is asked again on the next scan; only an answer with items is kept, until
+-- the sets-changed event drops it.
+local equipmentSetItems
+local equipmentSetsThisScan -- the answer for the scan in progress, so each item does not ask again
+
+local function readEquipmentSets()
+  local found = {}
+  local api = _G.C_EquipmentSet
+  if not (api and api.GetEquipmentSetIDs and api.GetItemIDs) then return found end
+  local ok, setIDs = pcall(api.GetEquipmentSetIDs)
+  if not ok then return found end
+  for _, setID in ipairs(setIDs or {}) do
+    -- one set that fails to read must not hide the others
+    pcall(function()
+      for _, id in pairs(api.GetItemIDs(setID) or {}) do
+        -- 0 is an empty slot and 1 an ignored one
+        if type(id) == "number" and id > 1 then found[id] = true end
+      end
+    end)
+  end
+  return found
+end
+
+local function itemsInEquipmentSets()
+  if equipmentSetItems then return equipmentSetItems end
+  if not equipmentSetsThisScan then
+    equipmentSetsThisScan = readEquipmentSets()
+    if next(equipmentSetsThisScan) then equipmentSetItems = equipmentSetsThisScan end
+  end
+  return equipmentSetsThisScan
+end
+
 --- Build the item table Verdict.Evaluate expects.
 -- @param itemID        number
 -- @param isBound       boolean  Soulbound right now (false for loot)
@@ -446,6 +481,7 @@ local function buildItem(itemID, isBound, questInfo, state, count, hasLoot)
     isKept = MakeSpace.Overrides.IsKept(itemID),
     isFlagged = MakeSpace.Overrides.IsFlagged(itemID),
     isMarkedGreen = MakeSpace.Overrides.IsMarkedGreen(itemID),
+    inEquipmentSet = itemsInEquipmentSets()[itemID] == true,
     questProvided = MakeSpace.Verdict.IsQuestProvided(itemID, classID, subClassID, isEquippable),
   }
 end
@@ -562,6 +598,7 @@ function MakeSpace.Scanner.TooltipTextOf(itemID)
 end
 
 local RECIPE_CLASS_ID = 9
+local QUEST_CLASS_ID = 12
 local CONSUMABLE_CLASS_ID = 0
 local POTION_SUBCLASS_ID = 1
 local FOOD_SUBCLASS_ID = 5
@@ -642,6 +679,15 @@ local function tooltipIsFilledIn()
   return not (text and _G.RETRIEVING_ITEM_INFO and text == _G.RETRIEVING_ITEM_INFO)
 end
 
+-- For a quest item an unread tooltip counts as "has a Use effect": a green that
+-- turns out wrong is worse than a dot that shows up one scan later. Nothing is
+-- kept for it until the tooltip has filled in.
+local function readHasEffectOrUnread(bag, slot)
+  local found = readHasEffect(bag, slot)
+  if not found and not tooltipIsFilledIn() then return true end
+  return found
+end
+
 -- A "found nothing" answer can be early: the client fills in an item's spell lines
 -- (a Use effect) a little after the rest of the tooltip, most of all for an item it
 -- has not seen before. So a negative for something that may turn up late is read
@@ -685,22 +731,26 @@ local function gatherItem(bag, slot, state)
   if item then
     item.link = containerInfo.hyperlink
     item.bonusKey = MakeSpace.Auction.BonusKey(containerInfo.hyperlink)
-    item.livePrice, item.liveAge, item.liveSteady, item.stalePrice, item.staleAge = MakeSpace.Live.FreshPrice(item)
+    item.livePrice, item.liveAge, item.liveSteady, item.stalePrice, item.staleAge, item.liveSource =
+      MakeSpace.Live.FreshPrice(item)
   end
-  if item and item.isEquippable then
-    item.hasEffect = readTooltipOnce("effect", readHasEffect, bag, slot, item.link, true)
+  -- Gear and quest items: a Use line on a finished quest item means it may still
+  -- do something, so the verdict leaves it alone.
+  if item and (item.isEquippable or item.classID == QUEST_CLASS_ID) then
+    local reader = item.classID == QUEST_CLASS_ID and readHasEffectOrUnread or readHasEffect
+    item.hasEffect = readTooltipOnce("effect", reader, bag, slot, item.link, true)
   end
   if item and item.classID == RECIPE_CLASS_ID then
     item.requiredSkill, item.recipeKnown = readTooltipOnce("recipe", readRecipeFacts, bag, slot, item.link)
   elseif item and item.classID == CONSUMABLE_CLASS_ID
       and (item.subClassID == POTION_SUBCLASS_ID or item.subClassID == FOOD_SUBCLASS_ID) then
     item.restoresHealthOrMana, item.givesBuff, item.restoresManaOnly =
-      readTooltipOnce("restores", readRestores, bag, slot, item.link)
+      readTooltipOnce("restores", readRestores, bag, slot, item.link, true)
   elseif item and item.classID == CONSUMABLE_CLASS_ID and item.subClassID == BANDAGE_SUBCLASS_ID then
-    item.healAmount = readTooltipOnce("heal", readHealAmount, bag, slot, item.link)
+    item.healAmount = readTooltipOnce("heal", readHealAmount, bag, slot, item.link, true)
   end
   if item and item.classID == CONSUMABLE_CLASS_ID then
-    item.givesStats, item.levelLimited = readTooltipOnce("traits", readConsumableTraits, bag, slot, item.link)
+    item.givesStats, item.levelLimited = readTooltipOnce("traits", readConsumableTraits, bag, slot, item.link, true)
   end
   return item
 end
@@ -743,6 +793,7 @@ local function evaluateCached(item, state, profKey)
       .. ":" .. tostring(item.allQuestObjectivesCompleted)
       .. ":" .. tostring(item.onOpenQuest)
       .. ":" .. tostring(item.isKept)
+      .. ":" .. tostring(item.inEquipmentSet)
       .. ":" .. tostring(item.isFlagged)
       .. ":" .. tostring(item.isMarkedGreen)
       .. ":" .. tostring(item.count)
@@ -955,6 +1006,7 @@ local function planMakeRoom(junkCandidates, stackRoom, freeSlots)
 end
 
 local function scanAllSlots()
+  equipmentSetsThisScan = nil -- ask the client again, once, for this scan
   local state = getPlayerState()
   local profKey = professionCacheKey(state)
 
@@ -1088,7 +1140,8 @@ local function lootItem(itemID, link, opensForLoot)
   if not item then return nil end
   item.bonusKey = MakeSpace.Auction.BonusKey(link)
   item.link = link
-  item.livePrice, item.liveAge, item.liveSteady, item.stalePrice, item.staleAge = MakeSpace.Live.FreshPrice(item)
+  item.livePrice, item.liveAge, item.liveSteady, item.stalePrice, item.staleAge, item.liveSource =
+    MakeSpace.Live.FreshPrice(item)
   return item, state
 end
 
@@ -1325,6 +1378,11 @@ function MakeSpace.Scanner.ForgetKnownRecipes()
   end
 end
 
+--- Forget which items the equipment sets hold; the next scan asks the client again.
+function MakeSpace.Scanner.ForgetEquipmentSets()
+  equipmentSetItems, equipmentSetsThisScan = nil, nil
+end
+
 --- Count scanned slots by verdict (for /makespace status).
 -- @return table { items = n, green = n, yellow = n }
 function MakeSpace.Scanner.Counts()
@@ -1368,7 +1426,7 @@ local function professionNamesFor(itemID)
   return names
 end
 
---- Snapshot of everything in bags 0-4 plus the player, for /makespace dump.
+--- Snapshot of everything in bags 0-4 plus the player, for /makespace report.
 -- Raw facts only; MakeSpace.Dump turns it into text. Rescans first so the
 -- verdict columns match what the bags show right now.
 -- @return table { player = {...}, rows = { ... }, uncached = n }

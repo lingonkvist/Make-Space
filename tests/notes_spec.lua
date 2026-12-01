@@ -5,6 +5,7 @@ dofile("src/notes.lua")
 
 local MAX = MakeSpace.Notes.LINE_MAX
 local LONG_QUEST = "[60] The Most Impressively Long Quest Name In The Entire Game"
+local LONG_NAME = "The Most Impressively Long Quest Name In The Entire Game"
 local LONG_ITEM = "Heavy Mageweave Bandage Of The Eagle"
 local MONEY = "99g 99s 99c"
 local PRICE = "Vendor " .. MONEY .. ", auction up to 99g 99s"
@@ -14,7 +15,9 @@ local YELLOWS = {
   { "outleveled_gear", true, 55, 59, 60 },
   { "outleveled_gear", false, 59, 59, 60 },
   { "outleveled_gear", false, 0, 59, 60 },
+  { "quest_abandon", LONG_QUEST },
   { "quest_abandon" },
+  { "quest_not_worth", LONG_QUEST },
   { "quest_not_worth" },
   { "gray_worth", MONEY },
   { "no_known_use", MONEY },
@@ -22,8 +25,8 @@ local YELLOWS = {
   { "later_skill", "Leatherworking", 300 },
   { "later_level", 60 },
   { "later_used_from", "Leatherworking", 300 },
-  { "later_quest", 60, LONG_QUEST },
-  { "later_event", "Darkmoon Faire", LONG_QUEST },
+  { "later_quest", 60, LONG_NAME },
+  { "later_event", "Darkmoon Faire", LONG_NAME },
   { "outleveled_reagent", "Leatherworking", 300, true },
   { "outleveled_reagent", "Leatherworking", 300, false },
   { "auction_it", PRICE, false },

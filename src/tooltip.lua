@@ -478,6 +478,8 @@ local function renderVerdict(tooltip, verdict, reason, greenHeading, keepWhole, 
   if not reason then return end
   -- "Worth very little" repeats what the price line right under the heading shows.
   if hasPriceLine and verdict == "green" and reason == MakeSpace.Verdict.WORTH_LITTLE_REASON then return end
+  -- The recipe's own tooltip already says "Already known" in red.
+  if verdict == "green" and reason == MakeSpace.Notes.KNOWN_RECIPE_REASON then return end
 
   -- A detail of two lines ("Heals 9%...", then "Best for you: ...") is already broken.
   if reason:find("\n", 1, true) then

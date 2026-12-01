@@ -363,6 +363,23 @@ CHAINS_OUTPUT = "data/reagent_chains.lua"
 # How many conversions the tooltip follows (see build_chains).
 NEAR_CHAIN_DEPTH = 2
 
+# Forever's SkillLineAbility has MinSkillLineRank = 1 for every recipe, so the real
+# start skill (orange, where the recipe is learned) is not in the client data, and the
+# yellow point (TrivialSkillLineRankLow) stood in for it: "from Cooking 240" for a
+# recipe learned at 200. Cooking learns a flat 40 below its yellow point (40 of 49
+# recipes compared with older data, and Forever listings such as 10/50 and 60/100
+# agree), so for Cooking the start is the yellow point minus that. Other professions
+# show no steady offset and keep the yellow point. A heuristic, not data: the rows it
+# gets wrong are recipes that start at 1 or are newer, and it errs low (an item reads as
+# usable a little early), never high.
+START_BELOW_YELLOW = {"Cooking": 40}
+
+# Real recipe starts by spell ID, kept by hand and winning over the rule above. Add a
+# line when a number is seen in game or on a trusted listing, with where it came from.
+MANUAL_STARTS = {
+    21175: 200,  # Spider Sausage: guides list it at 200 (the rule gives the same)
+}
+
 
 def parse_spell_products(rows):
     """Return {spellID: itemID} for spells that create an item."""
@@ -377,7 +394,8 @@ def parse_spell_products(rows):
     return result
 
 
-def build_chains(spell_reagents, abilities, prof_names, products, max_depth=None):
+def build_chains(spell_reagents, abilities, prof_names, products, max_depth=None, starts=None,
+                 below_yellow=START_BELOW_YELLOW):
     """
     Downstream uses of a reagent through what it is turned into.
 
@@ -392,14 +410,14 @@ def build_chains(spell_reagents, abilities, prof_names, products, max_depth=None
     Returns {itemID: {profName: [[min, max, green, [needed professions]], ...]}}
     holding only uses reached through at least one intermediate (direct uses
     stay in ReagentProfessions). Cycles (transmutes both ways) are handled by
-    iterating to a fixed point.
+    iterating to a fixed point. starts is the same real start skills build_reagent_map takes.
 
     With max_depth the chain stops after that many conversions (1 is only what
     the reagent is turned into, 2 adds what that is turned into). The tooltip
     uses 2: ore to bar to bronze is two conversions and honest, but four crafts
     of goggles would let one Tigerseye claim the whole ladder.
     """
-    direct = build_reagent_map(spell_reagents, abilities, prof_names)
+    direct = build_reagent_map(spell_reagents, abilities, prof_names, starts, below_yellow)
     # makes[I][P] = the professions whose recipes turn I into P
     makes = {}
     for spell_id, reagents in spell_reagents.items():
@@ -559,6 +577,45 @@ def selftest():
     direct = build_reagent_map(reagents, abilities, names)
     assert direct[99]["Mining"]["green"] == 87, direct  # copper bar: bronze recipe turns green at 87
     assert direct[300]["Blacksmithing"]["green"] == 180, direct
+    # Recipe start skills. Forever's table has 1 for every recipe, so the yellow point
+    # stood in for the start. Cooking learns 40 below its yellow point (40 of 49 recipes
+    # in the older data, and Forever listings agree), so that is the start for Cooking.
+    # A hand-kept start by spell beats it; every other profession keeps the yellow point.
+    ab = {
+        10: (185, 1, 240, 280),   # Spider Sausage: yellow 240, really learned at 200
+        11: (185, 1, 100, 140),
+        12: (197, 1, 20, 40),     # not Cooking: keeps the yellow point
+        13: (185, 1, 30, 70),     # a start below 1 is held at 1
+    }
+    nm = {185: "Cooking", 197: "Tailoring"}
+    rs = {1: [(500, 1)], 2: [(501, 1)], 3: [(502, 1)], 4: [(503, 1)]}
+    ab2 = {1: ab[10], 2: ab[11], 3: ab[12], 4: ab[13]}
+    rule = build_reagent_map(rs, ab2, nm)
+    assert rule[500]["Cooking"]["min"] == 200, rule        # 240 - 40
+    assert rule[501]["Cooking"]["min"] == 60, rule         # 100 - 40
+    assert rule[502]["Tailoring"]["min"] == 20, rule       # other professions untouched
+    assert rule[503]["Cooking"]["min"] == 1, rule          # held at 1, never below
+    assert rule[500]["Cooking"]["green"] == 260, rule      # the green point is untouched
+    # without the rule: the yellow points, as before
+    plain = build_reagent_map(rs, ab2, nm, below_yellow={})
+    assert plain[500]["Cooking"]["min"] == 240 and plain[501]["Cooking"]["min"] == 100, plain
+    # a hand-kept start beats the rule
+    manual = build_reagent_map(rs, ab2, nm, starts={1: 150, 3: 1})
+    assert manual[500]["Cooking"]["min"] == 150, manual
+    assert manual[502]["Tailoring"]["min"] == 1, manual
+    # the hand list agrees with the rule where both speak (Spider Sausage), and White
+    # Spider Meat, whose only use is Spider Sausage, reads Cooking 200 and not 240
+    assert MANUAL_STARTS[21175] == 200
+    only = build_reagent_map({21175: [(12205, 1)]}, {21175: ab[10]}, nm, starts=MANUAL_STARTS)
+    assert only[12205]["Cooking"]["min"] == 200 and only[12205]["Cooking"]["max"] == 200, only
+    # two recipes for one reagent: the earliest start is the first use
+    two = build_reagent_map({1: [(600, 1)], 2: [(600, 1)]}, {1: ab[10], 2: ab[11]}, nm)
+    assert two[600]["Cooking"]["min"] == 60 and two[600]["Cooking"]["max"] == 200, two
+    # the chains read the same starts
+    chain_args = ({1: [(12205, 1)], 2: [(300, 1)]}, {1: ab[10], 2: (164, 1, 100, 140)},
+                  {164: "Blacksmithing", 185: "Cooking"}, {1: 300})
+    assert build_chains(*chain_args)[12205]["Blacksmithing"] == [[100, 100, 120, ["Cooking"]]]
+    assert build_chains(*chain_args, starts={2: 70})[12205]["Blacksmithing"] == [[70, 70, 120, ["Cooking"]]]
     print("selftest ok")
 
 
@@ -567,7 +624,8 @@ def selftest():
 # ---------------------------------------------------------------------------
 
 
-def build_reagent_map(spell_reagents, abilities, prof_names):
+def build_reagent_map(spell_reagents, abilities, prof_names, starts=None,
+                      below_yellow=START_BELOW_YELLOW):
     """
     Join SpellReagents with SkillLineAbility and SkillLine.
 
@@ -583,6 +641,11 @@ def build_reagent_map(spell_reagents, abilities, prof_names):
     The existing data uses the *learnable-at* level for each recipe (orange),
     so we prefer MinSkillLineRank and fall back to TrivialSkillLineRankLow
     when MinSkillLineRank is unreliable (0 or 1 for all rows).
+
+    starts is {spellID: skill}: a real start for the recipes that have one (MANUAL_STARTS).
+    below_yellow is {profession: n}: for those professions the start is the yellow point
+    minus n, held at 1 or more (START_BELOW_YELLOW). Order: starts, then below_yellow,
+    then the plain yellow point.
     """
     # First pass: check whether MinSkillLineRank is populated.
     nonzero_min = sum(
@@ -604,7 +667,11 @@ def build_reagent_map(spell_reagents, abilities, prof_names):
         if not name:
             continue
 
-        if use_trivial:
+        if starts and spell_id in starts:
+            recipe_skill = starts[spell_id]
+        elif use_trivial and trivial_low > 0 and name in (below_yellow or {}):
+            recipe_skill = max(1, trivial_low - below_yellow[name])
+        elif use_trivial:
             recipe_skill = trivial_low if trivial_low > 0 else min_rank
         else:
             recipe_skill = min_rank if min_rank > 0 else trivial_low
@@ -716,6 +783,10 @@ def verify_known_reagents(reagent_data):
         4338: ("Tailoring", None), # Mageweave Cloth
     }
     missing = []
+    # White Spider Meat is only used for Spider Sausage, learned at Cooking 200.
+    got = reagent_data.get(12205, {}).get("Cooking", {}).get("min")
+    if got != 200:
+        missing.append(f"  item 12205 (White Spider Meat): expected Cooking 200 as the start, got {got}")
     for item_id, (expected_prof, expected_count) in checks.items():
         profs = reagent_data.get(item_id, {})
         if expected_prof not in profs:
@@ -800,6 +871,8 @@ def main():
     abilities = parse_skill_line_ability(tables["SkillLineAbility"])
     print(f"  {len(abilities)} crafting-profession recipes")
 
+    starts = MANUAL_STARTS
+
     prof_names = parse_skill_line(tables["SkillLine"])
     for sl in CRAFTING_LINES:
         n = prof_names.get(sl) or FALLBACK_NAMES.get(sl, "?")
@@ -807,8 +880,8 @@ def main():
 
     if args.chains_only:
         products = parse_spell_products(tables["SpellEffect"])
-        chains = build_chains(spell_reagents, abilities, prof_names, products)
-        near = build_chains(spell_reagents, abilities, prof_names, products, max_depth=NEAR_CHAIN_DEPTH)
+        chains = build_chains(spell_reagents, abilities, prof_names, products, starts=starts)
+        near = build_chains(spell_reagents, abilities, prof_names, products, max_depth=NEAR_CHAIN_DEPTH, starts=starts)
         print(f"  {len(chains)} reagents with downstream uses")
         chains_path = os.path.join(os.path.dirname(os.path.abspath(args.output)), "reagent_chains.lua")
         with open(chains_path, "w", encoding="utf-8") as fh:
@@ -821,7 +894,7 @@ def main():
 
     # Build the map.
     print("\nBuilding reagent-profession map...")
-    reagent_data = build_reagent_map(spell_reagents, abilities, prof_names)
+    reagent_data = build_reagent_map(spell_reagents, abilities, prof_names, starts)
 
     # Summary.
     total = len(reagent_data)
@@ -846,8 +919,8 @@ def main():
 
     # Chains: what each reagent is turned into, and where that is used.
     products = parse_spell_products(tables["SpellEffect"])
-    chains = build_chains(spell_reagents, abilities, prof_names, products)
-    near = build_chains(spell_reagents, abilities, prof_names, products, max_depth=NEAR_CHAIN_DEPTH)
+    chains = build_chains(spell_reagents, abilities, prof_names, products, starts=starts)
+    near = build_chains(spell_reagents, abilities, prof_names, products, max_depth=NEAR_CHAIN_DEPTH, starts=starts)
     print(f"  {len(chains)} reagents with downstream uses")
     chains_path = os.path.join(os.path.dirname(os.path.abspath(args.output)), "reagent_chains.lua")
     with open(chains_path, "w", encoding="utf-8") as fh:

@@ -16,6 +16,12 @@ describe("Safety.Protections", function()
     MakeSpace.Data.ProtectedItems = nil
   end)
 
+  it("protects gear that is part of an equipment set", function()
+    assert.are.equal("equipment_set",
+      MakeSpace.Safety.Protections({ id = 990320, classID = 4, inEquipmentSet = true })[1])
+    assert.are.equal(0, #MakeSpace.Safety.Protections({ id = 990320, classID = 4, inEquipmentSet = false }))
+  end)
+
   it("lists nothing for an ordinary item", function()
     assert.are.equal(0, #MakeSpace.Safety.Protections({ id = 990300, classID = 15 }))
   end)

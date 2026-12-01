@@ -1,11 +1,15 @@
--- MakeSpace: fresh auction prices from Auctionator, when it is installed.
+-- MakeSpace: fresh auction prices from the addons that record them.
 --
 -- MakeSpace ships a price snapshot, which is careful but old and covers only some
 -- items. Auctionator records what the player's own auction house charges and how many
 -- days ago it last saw each item. A price seen in the last few days is trusted as the
 -- real price; anything older is ignored and the snapshot decides.
+-- TradeSkillMaster gives its market value with no age. Someone who runs TSM wants its
+-- prices, so they count as current. Which of the two is asked first is a setting
+-- (/makespace prices); the other fills in when the first has nothing fresh, and the
+-- shipped snapshot decides only when neither has a price.
 --
--- Every call into Auctionator is guarded: a missing addon or function, or an error,
+-- Every call into another addon is guarded: a missing addon or function, or an error,
 -- means "no live price".
 MakeSpace = MakeSpace or {}
 MakeSpace.Live = {}
@@ -31,6 +35,53 @@ end
 --- A price older than MAX_AGE_DAYS is not used to judge, but up to this old it still
 -- tells that an item is cheap: it only ever drops a "may sell at auction" hint.
 MakeSpace.Live.MAX_STALE_DAYS = 14
+
+--- TradeSkillMaster's price source for one item: its market value, which weighs many
+-- scans and leaves lone listings out, so it is steady by nature. Its data comes from
+-- the TSM desktop app and there is no public way to ask how old it is (checked in
+-- TSM 4.15.10); TSM itself tells its user when the app has not synced.
+MakeSpace.Live.TSM_SOURCE = "DBMarket"
+
+--- The source asked first: "auctionator" (the default) or "tsm", from /makespace prices.
+function MakeSpace.Live.PriceSource()
+  local db = rawget(_G, "MakeSpaceDB")
+  return type(db) == "table" and db.priceSource == "tsm" and "tsm" or "auctionator"
+end
+
+--- TradeSkillMaster's public API, or nil when it is not installed.
+function MakeSpace.Live.TsmApi()
+  local tsm = rawget(_G, "TSM_API")
+  -- rawget: a TSM_API that raises an error for a name it lacks must not break a scan
+  if type(tsm) == "table" and type(rawget(tsm, "GetCustomPriceValue")) == "function" then
+    return tsm
+  end
+  return nil
+end
+
+--- The addons that can give a price, by name, for /makespace status.
+-- @return table list of names
+function MakeSpace.Live.SourceNames()
+  local names = {}
+  if MakeSpace.Live.Api() then names[#names + 1] = "Auctionator" end
+  if MakeSpace.Live.TsmApi() then names[#names + 1] = "TradeSkillMaster" end
+  return names
+end
+
+local AUCTIONATOR_NOTE = "seen in the last " .. MakeSpace.Live.MAX_AGE_DAYS .. " days"
+local TSM_NOTE = "its data has no age, so it counts as current"
+
+--- The /makespace status line for live prices.
+function MakeSpace.Live.StatusLine()
+  local auctionator = MakeSpace.Live.Api() and ("Auctionator (" .. AUCTIONATOR_NOTE .. ")")
+  local tsm = MakeSpace.Live.TsmApi() and ("TradeSkillMaster (" .. TSM_NOTE .. ")")
+  if not auctionator and not tsm then
+    return "none found (Auctionator or TradeSkillMaster), using the price snapshot only"
+  end
+  if not (auctionator and tsm) then return (((auctionator or tsm):gsub(" %(", " found (", 1))) end
+  local first, second = auctionator, tsm
+  if MakeSpace.Live.PriceSource() == "tsm" then first, second = tsm, auctionator end
+  return (first:gsub(" %(", " first (", 1)) .. ", then " .. second
+end
 
 --- Auctionator's recorded days for this item, newest first, or nil when they cannot be
 -- read. Each entry is { day, low, high }: the lowest and highest "lowest price" seen
@@ -135,27 +186,69 @@ end
 --- The fresh auction price in copper for one item, and its age in days, or nil. Also,
 -- when the newest price is too old to judge by, that stale price and its age. Soulbound
 -- items cannot be sold at auction, so they never get one.
--- @param item table  needs link and isBound
+-- @param item table  needs link and isBound (and id, for TradeSkillMaster)
 -- @param api  table|nil  Auctionator's API, for tests; defaults to the real one
-function MakeSpace.Live.FreshPrice(item, api, auctionator)
+-- @param auctionator table|nil  Auctionator itself, for tests
+-- @param tsm table|nil  TradeSkillMaster's API, for tests; defaults to the real one
+function MakeSpace.Live.FreshPrice(item, api, auctionator, tsm)
   if not item or not item.link or item.isBound then return nil end
-  local injected = api ~= nil or auctionator ~= nil
+  local injected = api ~= nil or auctionator ~= nil or tsm ~= nil
   api = api or MakeSpace.Live.Api()
-  if not api then return nil end
+  tsm = tsm or (not injected and MakeSpace.Live.TsmApi()) or nil
+  if not api and not tsm then return nil end
 
   -- Reading Auctionator's history is not free and a bag scan asks for every
   -- slot, so answers are kept briefly. Its data only changes at the auction house.
   local now = GetTime and GetTime() or nil
   local cached = not injected and now and priceCache[item.link]
   if cached and now - cached.at < CACHE_SECONDS then
-    return cached.price, cached.age, cached.steady, cached.stale, cached.staleAge
+    return cached.price, cached.age, cached.steady, cached.stale, cached.staleAge, cached.source
   end
-  local price, age, steady, stale, staleAge = MakeSpace.Live.ReadPrice(item, api, auctionator)
+  local price, age, steady, stale, staleAge, source = MakeSpace.Live.ReadSources(item, api, auctionator, tsm)
   if not injected and now then
     priceCache[item.link] = { at = now, price = price, age = age, steady = steady,
-                              stale = stale, staleAge = staleAge }
+                              stale = stale, staleAge = staleAge, source = source }
   end
-  return price, age, steady, stale, staleAge
+  return price, age, steady, stale, staleAge, source
+end
+
+--- Ask the sources in the order of the setting: the first fresh price wins. An old
+-- Auctionator price is handed back apart when nothing fresh was found.
+-- @return price, age, steady, stalePrice, staleAge, source ("auctionator" or "tsm")
+function MakeSpace.Live.ReadSources(item, api, auctionator, tsm)
+  local stale, staleAge
+  local order = { "auctionator", "tsm" }
+  if MakeSpace.Live.PriceSource() == "tsm" then order = { "tsm", "auctionator" } end
+  for _, name in ipairs(order) do
+    if name == "auctionator" and api then
+      local price, age, steady, oldPrice, oldAge = MakeSpace.Live.ReadPrice(item, api, auctionator)
+      if price then return price, age, steady, nil, nil, "auctionator" end
+      stale, staleAge = oldPrice, oldAge
+    elseif name == "tsm" and tsm then
+      local price = MakeSpace.Live.ReadTsm(item, tsm)
+      if price then return price, 0, true, nil, nil, "tsm" end
+    end
+  end
+  return nil, nil, nil, stale, staleAge, nil
+end
+
+--- TradeSkillMaster's market value for an item, in copper, or nil. Items that come in
+-- versions (random suffixes) are left out: TSM's price for "i:id" is for the base item.
+function MakeSpace.Live.ReadTsm(item, tsm)
+  if not (tsm and type(item.id) == "number") or item.bonusKey then return nil end
+  local ok, price = pcall(tsm.GetCustomPriceValue, MakeSpace.Live.TSM_SOURCE, "i:" .. item.id)
+  if not ok or type(price) ~= "number" or price <= 0 then return nil end
+  return price
+end
+
+--- What TradeSkillMaster reports for an item, for /makespace why.
+-- @return string one line
+function MakeSpace.Live.DescribeTsm(item, tsm)
+  if not tsm then return "TradeSkillMaster: not found" end
+  local price = MakeSpace.Live.ReadTsm(item, tsm)
+  if not price then return "TradeSkillMaster says: no usable price (" .. MakeSpace.Live.TSM_SOURCE .. ")" end
+  return "TradeSkillMaster says: " .. MakeSpace.Live.TSM_SOURCE .. " " .. price
+      .. " copper, no age, counted as current"
 end
 
 --- Forget kept prices (a test hook, and used when Auctionator's data may have changed).

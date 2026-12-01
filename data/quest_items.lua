@@ -16,7 +16,7 @@
 -- QuestProvided: item ID -> true for items a quest hands you that no
 --             quest ever asks for (a giver's note, crate or parchment).
 --
--- 4025 items across 4018 quests.
+-- 4026 items across 4019 quests.
 
 MakeSpace = MakeSpace or {}
 MakeSpace.Data = MakeSpace.Data or {}
@@ -1740,6 +1740,7 @@ MakeSpace.Data.QuestItems = {
     [11478] = { 4289 },
     [11479] = { 4289 },
     [11480] = { 4289 },
+    [11482] = { 4321 },
     [11503] = { 4101, 4102 },
     [11504] = { 4290 },
     [11509] = { 4291 },
@@ -5425,6 +5426,7 @@ MakeSpace.Data.QuestInfo = {
     [4297] = { 47, "Feralas", "Food for Baby", "A" },
     [4300] = { 52, "Orgrimmar", "Bone-Bladed Weapons", "H" },
     [4301] = { 55, "Un'Goro Crater", "The Mighty U'cha" },
+    [4321] = { 53, "Un'Goro Crater", "Making Sense of It" },
     [4343] = { 55, "Felwood", "Corrupted Windblossom" },
     [4381] = { 53, "Un'Goro Crater", "Crystal Restore" },
     [4382] = { 53, "Un'Goro Crater", "Crystal Force" },

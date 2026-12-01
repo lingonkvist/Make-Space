@@ -169,6 +169,9 @@ local function onPlayerLogin(self)
   -- A learned recipe can change the bandage the hints suggest. Tried safely: it
   -- only refreshes a hint.
   pcall(self.RegisterEvent, self, "SPELLS_CHANGED")
+  -- Equipment sets exist only on some clients; the event is there to refresh which
+  -- items they hold.
+  pcall(self.RegisterEvent, self, "EQUIPMENT_SETS_CHANGED")
   self:RegisterEvent("LOOT_OPENED")
   self:RegisterEvent("LOOT_SLOT_CLEARED")
   self:RegisterEvent("LOOT_CLOSED")
@@ -199,6 +202,7 @@ local function onPlayerLogin(self)
     MakeSpace.Market.RegionOf(GetNormalizedRealmName and read(GetNormalizedRealmName),
       GetCurrentRegion and read(GetCurrentRegion)),
     UnitFactionGroup and read(UnitFactionGroup, "player"))
+  MakeSpace.Market.ReleaseUnused()
 
   hookAuctionatorPrices()
   -- Auctionator may load after MakeSpace, and its database is made at the first
@@ -243,6 +247,10 @@ local EVENT_HANDLERS = {
     invalidateAndRescan(self)
   end,
   PLAYER_EQUIPMENT_CHANGED = invalidateAndRescan,
+  EQUIPMENT_SETS_CHANGED = function(self)
+    MakeSpace.Scanner.ForgetEquipmentSets()
+    invalidateAndRescan(self)
+  end,
   LOOT_OPENED            = onLootOpened,
   LOOT_SLOT_CLEARED      = onLootChanged,
   LOOT_CLOSED            = onLootClosed,

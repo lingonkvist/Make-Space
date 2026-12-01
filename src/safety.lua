@@ -51,6 +51,11 @@ local PROTECTIONS = {
   { name = "essential_item", test = function(item)
       return ESSENTIAL_ITEMS[item.id] or ESSENTIAL_CLASSES[item.classID] or false
     end },
+  -- Gear that an equipment set holds: a fishing or fire resistance set is built
+  -- from items that look outgrown, and the set is the reason to keep them.
+  { name = "equipment_set", test = function(item)
+      return item.inEquipmentSet or false
+    end },
   -- Something you right-click to open (clams, lockboxes, loot bags): what is
   -- inside is the value, and no recipe or quest data says so.
   { name = "openable", test = function(item)

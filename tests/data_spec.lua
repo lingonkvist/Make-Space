@@ -14,6 +14,7 @@ local DATA_FILES = {
 for _, file in ipairs(DATA_FILES) do
   dofile("data/" .. file .. ".lua")
 end
+dofile("src/notes.lua") -- for the one-line limit the data texts are held to
 local Data = MakeSpace.Data
 
 -- Price data is kept per market ("eu.Horde"). A data file made before that has
@@ -247,6 +248,21 @@ describe("ReadOnlyItems", function()
 end)
 
 
+describe("Crystal Pylon User's Manual", function()
+  it("is tied to Making Sense of It, so the quest decides when it is spare", function()
+    local quests = MakeSpace.Data.QuestItems[11482]
+    assert.is_truthy(quests)
+    assert.are.equal(1, #quests)
+    assert.are.equal(4321, quests[1])
+    assert.are.equal("Making Sense of It", MakeSpace.Data.QuestInfo[4321][3])
+  end)
+
+  it("is no longer a read-only item, which a quest may not own", function()
+    assert.is_nil(MakeSpace.Data.ReadOnlyItems[11482])
+  end)
+end)
+
+
 describe("ProtectedItems: artisan crates", function()
   it("covers every Waylaid Crate and the Sealed Artisan Crate you turn in", function()
     local ids = { 248549, 248682, 248699, 248702, 248713, 248768, 248773, 248778 }
@@ -255,6 +271,20 @@ describe("ProtectedItems: artisan crates", function()
       if not MakeSpace.Data.ProtectedItems[id] then missing[#missing + 1] = id end
     end
     assert.are.equal("", table.concat(missing, " "))
+  end)
+
+  it("keeps each crate note to one tooltip line", function()
+    local long = {}
+    for _, id in ipairs({ 248549, 248682, 248699, 248702, 248713, 248768, 248773, 248778 }) do
+      local note = MakeSpace.Data.ProtectedItems[id]
+      if note and #note > MakeSpace.Notes.LINE_MAX then long[#long + 1] = id end
+    end
+    assert.are.equal("", table.concat(long, " "))
+  end)
+
+  it("tells the Sealed Artisan Crate apart from the Waylaid Crate", function()
+    assert.are.equal("Turn in for recipe currency", MakeSpace.Data.ProtectedItems[248768])
+    assert.is_truthy(MakeSpace.Data.ProtectedItems[248549]:find("Fill with crafted goods", 1, true))
   end)
 end)
 

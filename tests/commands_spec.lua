@@ -175,3 +175,169 @@ describe("Commands.SummaryLine", function()
     assert.is_nil(MakeSpace.Commands.SummaryLine({ green = 0, yellow = 0, greenValue = 0 }))
   end)
 end)
+
+describe("Commands: one list of setup facts for status and report", function()
+  local facts = {
+    { key = "bagUIs", label = "Bag UIs painted", read = function() return "Baganator" end },
+    { key = "broken", label = "Broken", read = function() error("boom") end },
+    { key = "absent", label = "Absent", read = function() return nil end },
+    { key = "lastScanError", label = "Last scan error", read = function() return "none" end, reportOnly = true },
+  }
+
+  it("reads each fact on its own, so one failure loses nothing else", function()
+    local read = MakeSpace.Commands.ReadFacts(facts)
+    assert.are.equal(3, #read)
+    assert.are.equal("Baganator", read[1].value)
+    assert.is_truthy(read[2].value:find("^error: "))
+    assert.are.equal("none", read[3].value)
+  end)
+
+  it("leaves out a fact that has nothing to say", function()
+    for _, fact in ipairs(MakeSpace.Commands.ReadFacts(facts)) do
+      assert.is_truthy(fact.key ~= "absent")
+    end
+  end)
+
+  it("prints the facts for status, without the ones only a report needs", function()
+    local lines = MakeSpace.Commands.StatusLines(MakeSpace.Commands.ReadFacts(facts))
+    assert.are.equal("  Bag UIs painted: Baganator", lines[1])
+    assert.are.equal(2, #lines)
+  end)
+
+  it("lists every fact as key=value for the report", function()
+    local lines = MakeSpace.Commands.ReportLines(MakeSpace.Commands.ReadFacts(facts))
+    assert.are.equal("bagUIs=Baganator", lines[1])
+    assert.are.equal("lastScanError=none", lines[3])
+    assert.are.equal(3, #lines)
+  end)
+
+  it("the real facts hold what status shows, so a report carries it too", function()
+    local keys = {}
+    for _, fact in ipairs(MakeSpace.Commands.SetupFacts()) do keys[fact.key] = true end
+    for _, key in ipairs({ "bagUIs", "bagsScanned", "professionState", "dots", "data", "auctionPrices",
+        "livePrices", "safetyChecks", "marks" }) do
+      assert.is_truthy(keys[key], key)
+    end
+  end)
+end)
+
+describe("Commands: report facts and the report's own header", function()
+  it("no fact reuses a header key, since a reader of the report takes the last one", function()
+    local header = { makespace = true, wow = true, class = true, race = true, faction = true,
+      level = true, professions = true, columns = true }
+    for _, fact in ipairs(MakeSpace.Commands.SetupFacts()) do
+      assert.is_nil(header[fact.key], fact.key)
+    end
+  end)
+end)
+
+describe("Commands: the list of commands", function()
+  local function run(text)
+    local printed = {}
+    local savedPrint, savedList = _G.print, _G.SlashCmdList
+    _G.print = function(...)
+      local parts = {}
+      for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
+      printed[#printed + 1] = table.concat(parts, " ")
+    end
+    _G.SlashCmdList = {}
+    MakeSpace.Commands.Init()
+    _G.SlashCmdList.MAKESPACE(text)
+    _G.print, _G.SlashCmdList = savedPrint, savedList
+    return printed
+  end
+
+  it("one name for each job: report, and mark with a value", function()
+    local names = {}
+    for _, name in ipairs(MakeSpace.Commands.Names()) do names[name] = true end
+    assert.is_truthy(names.report)
+    assert.is_truthy(names.mark)
+    for _, gone in ipairs({ "dump", "keep", "flag", "reset" }) do
+      assert.is_nil(names[gone], gone)
+    end
+  end)
+
+  it("says a removed name is unknown instead of doing something", function()
+    for _, gone in ipairs({ "dump", "keep", "flag", "reset" }) do
+      assert.is_truthy(run(gone)[1]:find("Unknown command: " .. gone, 1, true), gone)
+    end
+  end)
+
+  it("help lists every command there is, and only those", function()
+    local listed = {}
+    for _, line in ipairs(run("help")) do
+      local word = line:match("^%s*/makespace (%a+)")
+      if word then listed[word] = true end
+    end
+    local names = MakeSpace.Commands.Names()
+    for _, name in ipairs(names) do assert.is_truthy(listed[name], name) end
+    local count = 0
+    for _ in pairs(listed) do count = count + 1 end
+    assert.are.equal(#names, count)
+  end)
+end)
+
+describe("Commands: choosing the price source", function()
+  it("reads auctionator or tsm from what was typed", function()
+    assert.are.equal("tsm", MakeSpace.Commands.ParsePriceSource("tsm"))
+    assert.are.equal("tsm", MakeSpace.Commands.ParsePriceSource("  TSM "))
+    assert.are.equal("tsm", MakeSpace.Commands.ParsePriceSource("TradeSkillMaster"))
+    assert.are.equal("auctionator", MakeSpace.Commands.ParsePriceSource("auctionator"))
+    assert.are.equal("auctionator", MakeSpace.Commands.ParsePriceSource("Auctionator first"))
+    assert.is_nil(MakeSpace.Commands.ParsePriceSource(""))
+    assert.is_nil(MakeSpace.Commands.ParsePriceSource("snapshot"))
+    assert.is_nil(MakeSpace.Commands.ParsePriceSource(nil))
+  end)
+
+  it("saves the choice, drops kept prices and repaints", function()
+    local printed, cleared, rescanned = {}, 0, 0
+    local savedPrint, savedList = _G.print, _G.SlashCmdList
+    _G.print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
+    _G.SlashCmdList = {}
+    _G.MakeSpaceDB = {}
+    MakeSpace.Live = { ClearCache = function() cleared = cleared + 1 end,
+                       PriceSource = function() return _G.MakeSpaceDB.priceSource or "auctionator" end,
+                       Api = function() return {} end, TsmApi = function() return {} end }
+    MakeSpace.Scanner = { ClearCache = function() end, ScanAll = function() rescanned = rescanned + 1 end }
+    MakeSpace.Overlay = { UpdateAll = function() end }
+    MakeSpace.Commands.Init()
+    _G.SlashCmdList.MAKESPACE("prices tsm")
+    _G.print, _G.SlashCmdList = savedPrint, savedList
+    assert.are.equal("tsm", _G.MakeSpaceDB.priceSource)
+    assert.are.equal(1, cleared)
+    assert.are.equal(1, rescanned)
+    assert.is_truthy(printed[1]:find("TradeSkillMaster first", 1, true))
+  end)
+
+  it("says which of the two it cannot find, so the order is not mistaken for both being there", function()
+    local printed = {}
+    local savedPrint, savedList = _G.print, _G.SlashCmdList
+    _G.print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
+    _G.SlashCmdList = {}
+    _G.MakeSpaceDB = {}
+    MakeSpace.Live = { ClearCache = function() end, PriceSource = function() return _G.MakeSpaceDB.priceSource or "auctionator" end,
+                       Api = function() return nil end, TsmApi = function() return {} end }
+    MakeSpace.Scanner = { ClearCache = function() end, ScanAll = function() end }
+    MakeSpace.Overlay = { UpdateAll = function() end }
+    MakeSpace.Commands.Init()
+    _G.SlashCmdList.MAKESPACE("prices")
+    _G.SlashCmdList.MAKESPACE("prices tsm")
+    _G.print, _G.SlashCmdList = savedPrint, savedList
+    assert.are.equal("[Make Space] Live prices: Auctionator first, then TradeSkillMaster (Auctionator not found)",
+        (printed[1]:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
+    assert.is_truthy(printed[2]:find("TradeSkillMaster first, then Auctionator (Auctionator not found)", 1, true))
+  end)
+
+  it("tells what it takes when the word is not one of them, and changes nothing", function()
+    local printed = {}
+    local savedPrint, savedList = _G.print, _G.SlashCmdList
+    _G.print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
+    _G.SlashCmdList = {}
+    _G.MakeSpaceDB = { priceSource = "tsm" }
+    MakeSpace.Commands.Init()
+    _G.SlashCmdList.MAKESPACE("prices snapshot")
+    _G.print, _G.SlashCmdList = savedPrint, savedList
+    assert.are.equal("tsm", _G.MakeSpaceDB.priceSource)
+    assert.is_truthy(printed[1]:find("Usage: /makespace prices auctionator|tsm", 1, true))
+  end)
+end)

@@ -224,3 +224,157 @@ describe("Live prices: reading Auctionator", function()
     _G.Auctionator = nil
   end)
 end)
+
+describe("Live prices: TradeSkillMaster", function()
+  local item = { id = 1234, link = "|Hitem:1234|h", isBound = false }
+
+  -- GetCustomPriceValue(source, itemString) returns copper per item, or nil
+  local function tsm(price, calls)
+    return { GetCustomPriceValue = function(source, itemString)
+      if calls then calls[#calls + 1] = source .. " " .. itemString end
+      return price
+    end }
+  end
+  local function auctionator(price, age)
+    return {
+      GetAuctionPriceByItemLink = function() return price end,
+      GetAuctionAgeByItemLink = function() return age end,
+    }
+  end
+
+  it("asks for the market value of the item by its id", function()
+    local calls = {}
+    MakeSpace.Live.FreshPrice(item, nil, nil, tsm(400, calls))
+    assert.are.equal(1, #calls)
+    assert.are.equal("DBMarket i:1234", calls[1])
+  end)
+
+  it("is a current price, the market value TSM keeps, and says where it came from", function()
+    local price, age, steady, stale, _, source = MakeSpace.Live.FreshPrice(item, nil, nil, tsm(400))
+    assert.are.equal(400, price)
+    assert.are.equal(0, age)
+    assert.is_true(steady)
+    assert.is_nil(stale)
+    assert.are.equal("tsm", source)
+  end)
+
+  it("ignores a missing, zero or odd price", function()
+    assert.is_nil((MakeSpace.Live.FreshPrice(item, nil, nil, tsm(nil))))
+    assert.is_nil((MakeSpace.Live.FreshPrice(item, nil, nil, tsm(0))))
+    assert.is_nil((MakeSpace.Live.FreshPrice(item, nil, nil, tsm("400"))))
+    assert.is_nil((MakeSpace.Live.FreshPrice(item, nil, nil, tsm(-5))))
+  end)
+
+  it("survives an error from the addon", function()
+    local broken = { GetCustomPriceValue = function() error("TSM is still loading") end }
+    assert.is_nil((MakeSpace.Live.FreshPrice(item, nil, nil, broken)))
+    assert.is_nil((MakeSpace.Live.FreshPrice(item, nil, nil, {})))
+  end)
+
+  it("never asks for soulbound items, items without an id, or random-suffix versions", function()
+    local calls = {}
+    local source = tsm(400, calls)
+    assert.is_nil((MakeSpace.Live.FreshPrice({ id = 1234, link = "x", isBound = true }, nil, nil, source)))
+    assert.is_nil((MakeSpace.Live.FreshPrice({ link = "x", isBound = false }, nil, nil, source)))
+    assert.is_nil((MakeSpace.Live.FreshPrice({ id = 1234, link = "x", isBound = false, bonusKey = "of the Bear" },
+        nil, nil, source)))
+    assert.are.equal(0, #calls)
+  end)
+
+  describe("which source goes first", function()
+    it("Auctionator by default, TSM when it has nothing fresh", function()
+      local price, _, _, _, _, source = MakeSpace.Live.FreshPrice(item, auctionator(300, 1), {}, tsm(900))
+      assert.are.equal(300, price)
+      assert.are.equal("auctionator", source)
+      assert.are.equal(900, (MakeSpace.Live.FreshPrice(item, auctionator(300, 9), {}, tsm(900))))
+      assert.are.equal(900, (MakeSpace.Live.FreshPrice(item, auctionator(nil, nil), {}, tsm(900))))
+    end)
+
+    it("TSM first when the setting says so, Auctionator when TSM has no price", function()
+      _G.MakeSpaceDB = { priceSource = "tsm" }
+      local price, _, _, _, _, source = MakeSpace.Live.FreshPrice(item, auctionator(300, 1), {}, tsm(900))
+      assert.are.equal(900, price)
+      assert.are.equal("tsm", source)
+      assert.are.equal(300, (MakeSpace.Live.FreshPrice(item, auctionator(300, 1), {}, tsm(nil))))
+      _G.MakeSpaceDB = nil
+    end)
+
+    it("an unknown setting means the default", function()
+      _G.MakeSpaceDB = { priceSource = "nonsense" }
+      assert.are.equal(300, (MakeSpace.Live.FreshPrice(item, auctionator(300, 1), {}, tsm(900))))
+      _G.MakeSpaceDB = nil
+    end)
+
+    it("an old Auctionator price is still handed back when TSM has nothing", function()
+      local price, _, _, stale, staleAge = MakeSpace.Live.FreshPrice(item, auctionator(300, 9), {}, tsm(nil))
+      assert.is_nil(price)
+      assert.are.equal(300, stale)
+      assert.are.equal(9, staleAge)
+    end)
+
+    it("names the choices the setting accepts", function()
+      assert.are.equal("auctionator", MakeSpace.Live.PriceSource())
+      _G.MakeSpaceDB = { priceSource = "tsm" }
+      assert.are.equal("tsm", MakeSpace.Live.PriceSource())
+      _G.MakeSpaceDB = nil
+    end)
+  end)
+
+  it("names the sources it found, for /makespace status", function()
+    assert.are.equal(0, #MakeSpace.Live.SourceNames())
+    _G.TSM_API = tsm(1)
+    _G.Auctionator = { API = { v1 = auctionator(1, 0) } }
+    local names = MakeSpace.Live.SourceNames()
+    _G.TSM_API, _G.Auctionator = nil, nil
+    assert.are.equal(2, #names)
+    assert.are.equal("Auctionator", names[1])
+    assert.are.equal("TradeSkillMaster", names[2])
+  end)
+
+  it("words the status line with the order, and what each source gives", function()
+    assert.are.equal("none found (Auctionator or TradeSkillMaster), using the price snapshot only",
+        MakeSpace.Live.StatusLine())
+    _G.TSM_API = tsm(1)
+    local tsmOnly = MakeSpace.Live.StatusLine()
+    _G.Auctionator = { API = { v1 = auctionator(1, 0) } }
+    local both = MakeSpace.Live.StatusLine()
+    _G.MakeSpaceDB = { priceSource = "tsm" }
+    local tsmFirst = MakeSpace.Live.StatusLine()
+    _G.MakeSpaceDB = nil
+    _G.TSM_API = nil
+    local auctionatorOnly = MakeSpace.Live.StatusLine()
+    _G.Auctionator = nil
+    assert.are.equal("TradeSkillMaster found (its data has no age, so it counts as current)", tsmOnly)
+    assert.are.equal("Auctionator found (seen in the last " .. MakeSpace.Live.MAX_AGE_DAYS .. " days)", auctionatorOnly)
+    assert.are.equal("Auctionator first (seen in the last " .. MakeSpace.Live.MAX_AGE_DAYS
+        .. " days), then TradeSkillMaster (its data has no age, so it counts as current)", both)
+    assert.are.equal("TradeSkillMaster first (its data has no age, so it counts as current), then Auctionator (seen in the last "
+        .. MakeSpace.Live.MAX_AGE_DAYS .. " days)", tsmFirst)
+  end)
+
+  it("is not thrown by a TSM_API that raises an error for a name it does not have", function()
+    _G.TSM_API = setmetatable({}, { __index = function(_, key) error("Unknown API: " .. tostring(key)) end })
+    local ok, found = pcall(MakeSpace.Live.TsmApi)
+    _G.TSM_API = nil
+    assert.is_true(ok)
+    assert.is_nil(found)
+  end)
+
+  it("is only found when TSM_API has the price call", function()
+    _G.TSM_API = {}
+    assert.is_nil(MakeSpace.Live.TsmApi())
+    _G.TSM_API = tsm(1)
+    assert.is_truthy(MakeSpace.Live.TsmApi())
+    _G.TSM_API = nil
+    assert.is_nil(MakeSpace.Live.TsmApi())
+  end)
+
+  it("says in /makespace why what it reports", function()
+    local text = MakeSpace.Live.DescribeTsm(item, tsm(400))
+    assert.is_truthy(text:find("TradeSkillMaster", 1, true))
+    assert.is_truthy(text:find("DBMarket", 1, true))
+    assert.is_truthy(text:find("400", 1, true))
+    assert.are.equal("TradeSkillMaster: not found", MakeSpace.Live.DescribeTsm(item, nil))
+    assert.is_truthy(MakeSpace.Live.DescribeTsm(item, tsm(nil)):find("no usable price", 1, true))
+  end)
+end)
