@@ -4869,3 +4869,71 @@ describe("Food and potions at the top of the game", function()
     assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(consumable(5, 45), at(61))))
   end)
 end)
+
+describe("With green for stacks worth very little turned off", function()
+  local function withData(fn)
+    local saved = { MakeSpace.Data.ReagentProfessions, MakeSpace.Data.ReagentChains, MakeSpace.Data.AuctionPriceCeiling }
+    local ok, err = pcall(function() fn() end)
+    MakeSpace.Data.ReagentProfessions, MakeSpace.Data.ReagentChains, MakeSpace.Data.AuctionPriceCeiling = saved[1], saved[2], saved[3]
+    assert.is_truthy(ok, err)
+  end
+
+  -- A reagent for a skill far ahead (the cheap-to-rebuy path): green, or silent.
+  local function distant(cheapIsSafe)
+    return { level = 40, playerClass = "WARRIOR", professionNames = { Blacksmithing = true },
+             professionRanks = { Blacksmithing = 60 }, professionsKnown = true,
+             professionIdle = { Blacksmithing = true }, cheapIsSafe = cheapIsSafe }
+  end
+  local ORE = { id = 8101, classID = 7, subClassID = 7, quality = 1, sellPrice = 4, maxStack = 20, count = 10 }
+
+  it("the default stays green, and an unset state counts as on", function()
+    withData(function()
+      MakeSpace.Data.ReagentProfessions = { [8101] = { { "Blacksmithing", 1, 200, 250, 280 } } }
+      MakeSpace.Data.ReagentChains = nil
+      MakeSpace.Data.AuctionPriceCeiling = { [8101] = 6 }
+      assert.are.equal("green", MakeSpace.Verdict.Judge(ORE, distant(nil)).verdict)
+      assert.are.equal("green", MakeSpace.Verdict.Judge(ORE, distant(true)).verdict)
+    end)
+  end)
+
+  it("a cheap reagent for a skill far ahead gets no dot at all", function()
+    withData(function()
+      MakeSpace.Data.ReagentProfessions = { [8101] = { { "Blacksmithing", 1, 200, 250, 280 } } }
+      MakeSpace.Data.ReagentChains = nil
+      MakeSpace.Data.AuctionPriceCeiling = { [8101] = 6 }
+      local judged = MakeSpace.Verdict.Judge(ORE, distant(false))
+      assert.is_nil(judged.verdict)
+      assert.is_nil(judged.worthLittle)
+    end)
+  end)
+
+  -- An outleveled reagent (the worth-little hint path): yellow with its price, not green.
+  local function outleveled(cheapIsSafe)
+    return { level = 60, professionNames = { Tailoring = true }, professionRanks = { Tailoring = 250 },
+             professionSkillLines = {}, professionsKnown = true, cheapIsSafe = cheapIsSafe }
+  end
+  local CHEAP_LINEN = { id = 2589, classID = 7, subClassID = 5, quality = 1, sellPrice = 1, count = 2 }
+
+  it("an outleveled reagent worth next to nothing goes back to its yellow hint", function()
+    withData(function()
+      MakeSpace.Data.ReagentProfessions = { [2589] = { { "Tailoring", 10, 1, 125 } } }
+      MakeSpace.Data.ReagentChains = {}
+      MakeSpace.Data.AuctionPriceCeiling = { [2589] = 3 }
+      assert.are.equal("green", MakeSpace.Verdict.Judge(CHEAP_LINEN, outleveled(true)).verdict)
+      local judged = MakeSpace.Verdict.Judge(CHEAP_LINEN, outleveled(false))
+      assert.are.equal("yellow", judged.verdict)
+      assert.is_nil(judged.worthLittle)
+    end)
+  end)
+
+  it("never turns a yellow or silent item green, whatever the setting", function()
+    withData(function()
+      MakeSpace.Data.ReagentProfessions = { [8101] = { { "Blacksmithing", 1, 200, 250, 280 } } }
+      MakeSpace.Data.ReagentChains = nil
+      MakeSpace.Data.AuctionPriceCeiling = nil
+      -- no price known: silent with the setting on, and still silent with it off
+      assert.is_true(MakeSpace.Verdict.Judge(ORE, distant(true)).verdict ~= "green")
+      assert.is_true(MakeSpace.Verdict.Judge(ORE, distant(false)).verdict ~= "green")
+    end)
+  end)
+end)

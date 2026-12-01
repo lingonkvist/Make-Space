@@ -25,6 +25,7 @@ _G.C_QuestLog = {
 
 _G.MakeSpace = nil
 dofile("src/bags.lua")
+dofile("src/settings.lua")
 dofile("src/safety.lua")
 dofile("src/notes.lua")
 dofile("src/curves.lua")
@@ -1660,5 +1661,67 @@ describe("tooltip in the loot window", function()
 
     assert.are.equal(0, #calls.evaluated)
     assert.are.equal(0, #tt.lines)
+  end)
+end)
+
+describe("tooltip settings", function()
+  local function verdictTooltip()
+    MakeSpace.Data = MakeSpace.Data or {}
+    MakeSpace.Data.ReagentProfessions = {}
+    MakeSpace.Scanner = { GetResult = function() return { verdict = "green", reason = "Well below your level" } end }
+    return makeTooltip("|cff...|Hitem:123:...|h[Old Sword]|h|r", "ContainerFrame1", 0, 5)
+  end
+  local function usesTooltip()
+    MakeSpace.Data = MakeSpace.Data or {}
+    MakeSpace.Data.ReagentProfessions = { [765] = { { "Alchemy", 5, 1, 50 } } }
+    MakeSpace.Scanner = { professionNames = nil, GetResult = function() return {} end }
+    return makeTooltip("|cff...|Hitem:765:...|h[Silverleaf]|h|r", "ContainerFrame1", 0, 1)
+  end
+  local function with(values, fn)
+    _G.MakeSpaceAccountDB = { settings = values }
+    local ok, err = pcall(fn)
+    _G.MakeSpaceAccountDB = nil
+    assert.is_truthy(ok, err)
+  end
+
+  it("shows both by default", function()
+    local verdict, uses = verdictTooltip(), nil
+    MakeSpace.Tooltip.OnTooltipSetItem(verdict)
+    assert.are.equal(2, #verdict.lines)
+    uses = usesTooltip()
+    MakeSpace.Tooltip.OnTooltipSetItem(uses)
+    assert.are.equal(1, #uses.lines)
+  end)
+
+  it("with the dot reason off, the verdict lines go and what the item is used for stays", function()
+    with({ tooltipVerdict = false }, function()
+      local verdict = verdictTooltip()
+      MakeSpace.Tooltip.OnTooltipSetItem(verdict)
+      assert.are.equal(0, #verdict.lines)
+      local uses = usesTooltip()
+      MakeSpace.Tooltip.OnTooltipSetItem(uses)
+      assert.are.equal(1, #uses.lines)
+    end)
+  end)
+
+  it("with uses off, the profession rows go and the dot reason stays", function()
+    with({ tooltipUses = false }, function()
+      local verdict = verdictTooltip()
+      MakeSpace.Tooltip.OnTooltipSetItem(verdict)
+      assert.are.equal(2, #verdict.lines)
+      local uses = usesTooltip()
+      MakeSpace.Tooltip.OnTooltipSetItem(uses)
+      assert.are.equal(0, #uses.lines)
+    end)
+  end)
+
+  it("with both off, nothing is added", function()
+    with({ tooltipVerdict = false, tooltipUses = false }, function()
+      local verdict, uses = verdictTooltip(), nil
+      MakeSpace.Tooltip.OnTooltipSetItem(verdict)
+      uses = usesTooltip()
+      MakeSpace.Tooltip.OnTooltipSetItem(uses)
+      assert.are.equal(0, #verdict.lines + #uses.lines)
+    end)
   end)
 end)

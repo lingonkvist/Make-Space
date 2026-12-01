@@ -100,6 +100,19 @@ Loot and junk are weighed by vendor price, or by the auction price after its cut
 
 Item links in chat get the blue info (what a crafting item is used for, which quests need it) but no verdict, since it is not your item.
 
+## Settings
+
+Options > AddOns > Make Space, or `/makespace settings`. They are kept account-wide.
+
+- **Prefer prices from**: Auctionator or TradeSkillMaster. The other is used when the first has no price, then the built-in list. An addon that is not loaded is marked "(not found)".
+- **Cheap stacks are safe to delete**: an item that would only get a yellow hint gets a green dot when the whole stack is worth next to nothing.
+- **Show yellow dots**
+- **Pulse sellable greens at a vendor**
+- **Make room for loot**: when loot won't fit, the glow, the banner and the delete button under the loot window.
+- **Dot reason in tooltips** and **Professions and quests in tooltips**
+
+Apart from the price source, which changes whose prices judge an item, a setting can only make Make Space quieter or change what is drawn.
+
 ## Commands
 
 `/makespace` and `/bagwise` are the same.
@@ -108,8 +121,8 @@ Item links in chat get the blue info (what a crafting item is used for, which qu
 - `/makespace mark green|yellow|none|default [item]`: the same as a command. `[item]` is a shift-clicked link, an ID or a name.
 - `/makespace list`: your marked items.
 - `/makespace summary`: what the dots add up to, for example `9 green (2g 14s at a vendor), 5 yellow`.
+- `/makespace settings`: opens the options panel (Options > AddOns > Make Space), see Settings below.
 - `/makespace prices auctionator|tsm`: which addon's prices come first. The other fills in when the first has nothing, and the snapshot only when neither has.
-- `/makespace pulse`: turns the swell on sellable greens at a vendor on or off.
 - `/makespace why [item]`: why an item does or does not get a dot.
 - `/makespace report`: copyable report of your bags, verdicts and setup (everything `status` shows too), for bug reports.
 - `/makespace loot`: what the make-room plan sees (with a loot window open).

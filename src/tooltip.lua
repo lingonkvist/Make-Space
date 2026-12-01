@@ -564,7 +564,16 @@ local function renderContextRows(tooltip, itemID, profEntries, questIDs, isVendo
   end
 end
 
+-- A part of the tooltip the player has not turned off in the settings.
+local function tooltipPartOn(key)
+  return not (MakeSpace.Settings and MakeSpace.Settings.Get(key) == false)
+end
+
 function MakeSpace.Tooltip.OnTooltipSetItem(tooltip)
+  -- Two parts: the dot's reason (verdict, its detail, the price note and the loot
+  -- plan) and what the item is used for (profession and quest rows).
+  local showVerdict, showUses = tooltipPartOn("tooltipVerdict"), tooltipPartOn("tooltipUses")
+  if not (showVerdict or showUses) then return end
   -- The TooltipDataProcessor fires for every tooltip that shows an item,
   -- including ShoppingTooltip1/2 (the Shift-hover comparison tooltips).
   -- Those don't have GetItem() and have no bag-slot owner, so skip them.
@@ -611,24 +620,26 @@ function MakeSpace.Tooltip.OnTooltipSetItem(tooltip)
   local isVendorReagent = MakeSpace.Data.VendorReagents and MakeSpace.Data.VendorReagents[itemID]
 
   if shown.verdict then
-    renderVerdict(tooltip, shown.verdict, shown.reason, shown.greenHeading, shown.keepWhole, shown.heading,
-        result and result.auctionNote ~= nil and not result.worthLittle)
-    -- Quest-completed verdicts: show quest detail on a second line in info-blue.
-    if result and result.detail then
-      addLine(tooltip, result.detail, INFO_COLOR)
+    if showVerdict then
+      renderVerdict(tooltip, shown.verdict, shown.reason, shown.greenHeading, shown.keepWhole, shown.heading,
+          result and result.auctionNote ~= nil and not result.worthLittle)
+      -- Quest-completed verdicts: show quest detail on a second line in info-blue.
+      if result and result.detail then
+        addLine(tooltip, result.detail, INFO_COLOR)
+      end
     end
     -- A reagent, or a consumable flagged as spare, still says which quest wants it,
     -- so the hint and the reason to keep the item are side by side.
     local spareConsumable = result and CONSUMABLE_HINT_RULES[result.rule]
     local row, inLog
-    if (profEntries or spareConsumable) and questIDs and not isVendorReagent then
+    if showUses and (profEntries or spareConsumable) and questIDs and not isVendorReagent then
       row, inLog = openQuestRow(questIDs, profEntries)
     end
     -- Auctionator's tooltip already shows its own number right above: repeating it
     -- adds nothing. A price from the snapshot is Make Space's alone, so it stays.
     -- Within the line budget a quest in your log comes first, then the price, then
     -- any other quest row.
-    if not (result and result.auctionNoteLive) and hasRoom(inLog and 1 or 0) then
+    if showVerdict and not (result and result.auctionNoteLive) and hasRoom(inLog and 1 or 0) then
       addPriceNote(tooltip, result)
     end
     -- A quest in your log always shows: it is why the item must not be deleted.
@@ -636,15 +647,15 @@ function MakeSpace.Tooltip.OnTooltipSetItem(tooltip)
   else
     -- An item that would have been green but sells for more at auction: say so,
     -- so the missing dot is not a mystery. One row, leaving room for one more.
-    addPriceNote(tooltip, result)
-    renderContextRows(tooltip, itemID, profEntries, questIDs, isVendorReagent)
+    if showVerdict then addPriceNote(tooltip, result) end
+    if showUses then renderContextRows(tooltip, itemID, profEntries, questIDs, isVendorReagent) end
   end
 
-  if lootNote then
+  if lootNote and showVerdict then
     addLine(tooltip, lootNote, INFO_COLOR)
   end
 
-  if lootDecision == "take" or lootDecision == "consider" then
+  if showVerdict and (lootDecision == "take" or lootDecision == "consider") then
     local green = VERDICT_COLORS.green
     addLine(tooltip, LOOT_TAKE_LINE, green)
     if lootDecision == "consider" then

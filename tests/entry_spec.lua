@@ -2,6 +2,7 @@
 -- cost a full bag scan, and one with items must still get one.
 
 local handlers, scans, lootUpdates, hasLoot, planActive, opened, bagsShown, vendorSteps
+local setupSteps, liveCleared, scannerCleared, bagAddonRefreshes
 
 local function loadEntry()
   scans, lootUpdates, hasLoot, vendorSteps = 0, 0, false, {}
@@ -19,12 +20,16 @@ local function loadEntry()
   _G.CloseAllBags = nil
   _G.ContainerFrameCombinedBags = { IsShown = function() return bagsShown end }
   _G.MakeSpaceDB = nil
+  setupSteps, liveCleared, scannerCleared, bagAddonRefreshes = {}, 0, 0, 0
   _G.MakeSpace = {
     Bags = {},
+    Settings = { Init = function() setupSteps[#setupSteps + 1] = "init" end },
+    SettingsPanel = { Register = function() setupSteps[#setupSteps + 1] = "panel"; return true, {} end },
+    Live = { ClearCache = function() liveCleared = liveCleared + 1 end },
     Scanner = {
       ScanAll = function() scans = scans + 1; vendorSteps[#vendorSteps + 1] = "scan" end,
       SetVendorOpen = function(open) vendorSteps[#vendorSteps + 1] = "scanner:" .. tostring(open) end,
-      ClearCache = function() end,
+      ClearCache = function() scannerCleared = scannerCleared + 1 end,
       HasLoot = function() return hasLoot end,
       RefreshLoot = function() end,
       ClearLoot = function() hasLoot = false end,
@@ -34,6 +39,7 @@ local function loadEntry()
       UpdateAll = function() end,
       UpdateLoot = function() lootUpdates = lootUpdates + 1 end,
       SetVendorOpen = function(open) vendorSteps[#vendorSteps + 1] = "overlay:" .. tostring(open) end,
+      RefreshBagAddons = function() bagAddonRefreshes = bagAddonRefreshes + 1 end,
     },
   }
   dofile("MakeSpace.lua")
@@ -187,6 +193,51 @@ describe("Entry point: the bags are left alone", function()
     _G.MakeSpaceDB = { autoOpenBags = true }
     fire("ADDON_LOADED", "MakeSpace")
     assert.is_nil(_G.MakeSpaceDB.autoOpenBags)
+  end)
+end)
+
+describe("Entry point: settings", function()
+  it("fills in the settings, then puts the options panel in the game", function()
+    loadEntry()
+    fire("ADDON_LOADED", "MakeSpace")
+    assert.are.equal("init", setupSteps[1])
+    assert.are.equal("panel", setupSteps[2])
+  end)
+
+  it("repaints from scratch when a setting changes, and drops kept prices for the price source", function()
+    loadEntry()
+    fire("ADDON_LOADED", "MakeSpace")
+    local before = scans
+    _G.MakeSpace.Settings.onChange("priceSource")
+    assert.are.equal(1, liveCleared)
+    assert.are.equal(1, scannerCleared)
+    assert.are.equal(before + 1, scans)
+  end)
+
+  it("keeps kept prices for a setting that has nothing to do with them", function()
+    loadEntry()
+    fire("ADDON_LOADED", "MakeSpace")
+    _G.MakeSpace.Settings.onChange("showYellow")
+    assert.are.equal(0, liveCleared)
+    assert.are.equal(1, scannerCleared)
+  end)
+
+  it("does nothing for the tooltip settings: tooltips are read when shown", function()
+    loadEntry()
+    fire("ADDON_LOADED", "MakeSpace")
+    local before = scans
+    _G.MakeSpace.Settings.onChange("tooltipVerdict")
+    _G.MakeSpace.Settings.onChange("tooltipUses")
+    assert.are.equal(before, scans)
+    assert.are.equal(0, scannerCleared)
+    assert.are.equal(0, bagAddonRefreshes)
+  end)
+
+  it("asks the bag addons to redraw, since a change in what is drawn leaves the scan results as they were", function()
+    loadEntry()
+    fire("ADDON_LOADED", "MakeSpace")
+    _G.MakeSpace.Settings.onChange("showYellow")
+    assert.are.equal(1, bagAddonRefreshes)
   end)
 end)
 

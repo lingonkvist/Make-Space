@@ -181,6 +181,13 @@ function MakeSpace.Scanner.BestBandageChanged()
   return changed
 end
 
+--- A setting's value, or nil when the settings module is not loaded (then the
+-- default behavior applies everywhere that tests for `== false`).
+local function settingValue(key)
+  if not MakeSpace.Settings then return nil end
+  return MakeSpace.Settings.Get(key)
+end
+
 local function getPlayerState()
   local class, playerClass = UnitClass("player")
   local race, raceFile = UnitRace("player")
@@ -243,6 +250,7 @@ local function getPlayerState()
     professionsKnown = professionsKnown,
     professionSource = professionSource,
     bestBandageID = bestBandageID,
+    cheapIsSafe = settingValue("cheapIsSafe"),
   }
 end
 
@@ -810,6 +818,7 @@ local function evaluateCached(item, state, profKey)
       .. ":" .. tostring(item.livePrice) .. ":" .. tostring(item.liveAge) .. ":" .. tostring(item.liveSteady)
       .. ":" .. tostring(item.stalePrice)
       .. ":" .. tostring(state.priceAgeDays)
+      .. ":" .. tostring(state.cheapIsSafe)
       .. ":" .. tostring(item.isLocked and state.canPickLocks)
       .. ":" .. profKey
   local cached = verdictCache[cacheKey]
@@ -956,6 +965,8 @@ local function planMakeRoom(junkCandidates, stackRoom, freeSlots)
   lootPlan = { take = {}, deletes = {}, active = false }
   lastFreeSlots, lastJunkCount = freeSlots, 0
   lastCheapestJunk = nil
+  -- Turned off in the settings: no plan, so no glow, no banner and no delete button.
+  if settingValue("makeRoomPlan") == false then return end
   if #lootPieces == 0 then return end
 
   local junkEntries = {}

@@ -141,6 +141,20 @@ local function onLootClosed()
   MakeSpace.Overlay.UpdateLoot()
 end
 
+-- A setting changed, from the options panel or a slash command: judge and paint
+-- again from scratch. Kept prices only go when the price source changed, and a
+-- tooltip is read each time it shows, so those need nothing.
+local TOOLTIP_SETTINGS = { tooltipVerdict = true, tooltipUses = true }
+
+local function onSettingChanged(key)
+  if TOOLTIP_SETTINGS[key] then return end
+  if key == "priceSource" then MakeSpace.Live.ClearCache() end
+  invalidateAndRescan()
+  -- What is drawn may have changed with the scan results the same (yellow dots
+  -- off), and Baganator only redraws a button it is asked to.
+  MakeSpace.Overlay.RefreshBagAddons()
+end
+
 local function onAddonLoaded(self, addonName)
   if addonName ~= "MakeSpace" then return end
 
@@ -151,6 +165,12 @@ local function onAddonLoaded(self, addonName)
   MakeSpaceAccountDB.marks = MakeSpaceAccountDB.marks or {}
   MakeSpaceDB.autoOpenBags = nil -- opening the bags for loot was removed
   MakeSpaceDB.version = MakeSpaceDB.version or 1
+
+  -- Settings are account-wide; the old per-character ones move over here. The
+  -- panel is registered once the values are in place, so it never sees a nil.
+  MakeSpace.Settings.Init()
+  MakeSpace.Settings.onChange = onSettingChanged
+  MakeSpace.SettingsPanel.Register()
 
   self:UnregisterEvent("ADDON_LOADED")
 end

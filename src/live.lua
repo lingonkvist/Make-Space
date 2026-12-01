@@ -42,10 +42,13 @@ MakeSpace.Live.MAX_STALE_DAYS = 14
 -- TSM 4.15.10); TSM itself tells its user when the app has not synced.
 MakeSpace.Live.TSM_SOURCE = "DBMarket"
 
---- The source asked first: "auctionator" (the default) or "tsm", from /makespace prices.
+--- The source asked first: "auctionator" (the default) or "tsm", from the options panel
+-- or /makespace prices.
 function MakeSpace.Live.PriceSource()
-  local db = rawget(_G, "MakeSpaceDB")
-  return type(db) == "table" and db.priceSource == "tsm" and "tsm" or "auctionator"
+  -- The settings module always answers a valid choice; "auctionator" is the
+  -- default for the odd place it is not loaded.
+  if not MakeSpace.Settings then return "auctionator" end
+  return MakeSpace.Settings.Get("priceSource")
 end
 
 --- TradeSkillMaster's public API, or nil when it is not installed.

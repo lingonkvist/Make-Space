@@ -4,6 +4,7 @@ _G.MakeSpace = nil
 _G.MakeSpaceDB = { version = 1 }
 _G.MakeSpaceAccountDB = { marks = {} }
 
+dofile("src/settings.lua")
 dofile("src/overrides.lua")
 dofile("src/curves.lua")
 dofile("src/auction.lua")
@@ -215,7 +216,7 @@ describe("Commands: one list of setup facts for status and report", function()
     local keys = {}
     for _, fact in ipairs(MakeSpace.Commands.SetupFacts()) do keys[fact.key] = true end
     for _, key in ipairs({ "bagUIs", "bagsScanned", "professionState", "dots", "data", "auctionPrices",
-        "livePrices", "safetyChecks", "marks" }) do
+        "livePrices", "settings", "safetyChecks", "marks" }) do
       assert.is_truthy(keys[key], key)
     end
   end)
@@ -289,24 +290,24 @@ describe("Commands: choosing the price source", function()
     assert.is_nil(MakeSpace.Commands.ParsePriceSource(nil))
   end)
 
-  it("saves the choice, drops kept prices and repaints", function()
-    local printed, cleared, rescanned = {}, 0, 0
+  it("saves the choice as an account setting and tells the change listener", function()
+    local printed, heard = {}, {}
     local savedPrint, savedList = _G.print, _G.SlashCmdList
     _G.print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
     _G.SlashCmdList = {}
-    _G.MakeSpaceDB = {}
-    MakeSpace.Live = { ClearCache = function() cleared = cleared + 1 end,
-                       PriceSource = function() return _G.MakeSpaceDB.priceSource or "auctionator" end,
+    _G.MakeSpaceAccountDB = {}
+    MakeSpace.Settings.onChange = function(key) heard[#heard + 1] = key end
+    MakeSpace.Live = { PriceSource = function() return MakeSpace.Settings.Get("priceSource") end,
                        Api = function() return {} end, TsmApi = function() return {} end }
-    MakeSpace.Scanner = { ClearCache = function() end, ScanAll = function() rescanned = rescanned + 1 end }
-    MakeSpace.Overlay = { UpdateAll = function() end }
     MakeSpace.Commands.Init()
     _G.SlashCmdList.MAKESPACE("prices tsm")
     _G.print, _G.SlashCmdList = savedPrint, savedList
-    assert.are.equal("tsm", _G.MakeSpaceDB.priceSource)
-    assert.are.equal(1, cleared)
-    assert.are.equal(1, rescanned)
+    MakeSpace.Settings.onChange = nil
+    assert.are.equal("tsm", _G.MakeSpaceAccountDB.settings.priceSource)
+    assert.are.equal(1, #heard)
+    assert.are.equal("priceSource", heard[1])
     assert.is_truthy(printed[1]:find("TradeSkillMaster first", 1, true))
+    _G.MakeSpaceAccountDB = nil
   end)
 
   it("says which of the two it cannot find, so the order is not mistaken for both being there", function()
@@ -314,11 +315,9 @@ describe("Commands: choosing the price source", function()
     local savedPrint, savedList = _G.print, _G.SlashCmdList
     _G.print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
     _G.SlashCmdList = {}
-    _G.MakeSpaceDB = {}
-    MakeSpace.Live = { ClearCache = function() end, PriceSource = function() return _G.MakeSpaceDB.priceSource or "auctionator" end,
+    _G.MakeSpaceAccountDB = {}
+    MakeSpace.Live = { PriceSource = function() return MakeSpace.Settings.Get("priceSource") end,
                        Api = function() return nil end, TsmApi = function() return {} end }
-    MakeSpace.Scanner = { ClearCache = function() end, ScanAll = function() end }
-    MakeSpace.Overlay = { UpdateAll = function() end }
     MakeSpace.Commands.Init()
     _G.SlashCmdList.MAKESPACE("prices")
     _G.SlashCmdList.MAKESPACE("prices tsm")
@@ -326,6 +325,7 @@ describe("Commands: choosing the price source", function()
     assert.are.equal("[Make Space] Live prices: Auctionator first, then TradeSkillMaster (Auctionator not found)",
         (printed[1]:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")))
     assert.is_truthy(printed[2]:find("TradeSkillMaster first, then Auctionator (Auctionator not found)", 1, true))
+    _G.MakeSpaceAccountDB = nil
   end)
 
   it("tells what it takes when the word is not one of them, and changes nothing", function()
@@ -333,11 +333,74 @@ describe("Commands: choosing the price source", function()
     local savedPrint, savedList = _G.print, _G.SlashCmdList
     _G.print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
     _G.SlashCmdList = {}
-    _G.MakeSpaceDB = { priceSource = "tsm" }
+    _G.MakeSpaceAccountDB = { settings = { priceSource = "tsm" } }
     MakeSpace.Commands.Init()
     _G.SlashCmdList.MAKESPACE("prices snapshot")
     _G.print, _G.SlashCmdList = savedPrint, savedList
-    assert.are.equal("tsm", _G.MakeSpaceDB.priceSource)
+    assert.are.equal("tsm", _G.MakeSpaceAccountDB.settings.priceSource)
     assert.is_truthy(printed[1]:find("Usage: /makespace prices auctionator|tsm", 1, true))
+    _G.MakeSpaceAccountDB = nil
+  end)
+end)
+
+describe("Commands: settings", function()
+  local function run(text, panelOpens)
+    local printed = {}
+    local savedPrint, savedList = _G.print, _G.SlashCmdList
+    _G.print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
+    _G.SlashCmdList = {}
+    local opened = 0
+    MakeSpace.SettingsPanel = { Open = function() opened = opened + 1; return panelOpens end }
+    MakeSpace.Commands.Init()
+    _G.SlashCmdList.MAKESPACE(text)
+    _G.print, _G.SlashCmdList = savedPrint, savedList
+    return printed, opened
+  end
+
+  it("settings opens the options panel", function()
+    local printed, opened = run("settings", true)
+    assert.are.equal(1, opened)
+    assert.are.equal(0, #printed)
+  end)
+
+  it("says so when the panel cannot be opened, and where the price order still can be set", function()
+    local printed, opened = run("settings", false)
+    assert.are.equal(1, opened)
+    assert.is_truthy(printed[1]:find("options panel", 1, true))
+    assert.is_truthy(printed[1]:find("/makespace prices", 1, true))
+  end)
+
+  it("pulse is no longer a command: the panel has it", function()
+    local names = {}
+    for _, name in ipairs(MakeSpace.Commands.Names()) do names[name] = true end
+    assert.is_truthy(names.settings)
+    assert.is_nil(names.pulse)
+    assert.is_truthy(run("pulse")[1]:find("Unknown command: pulse", 1, true))
+  end)
+
+  it("lists every setting with its value, for status and the report", function()
+    _G.MakeSpaceAccountDB = { settings = { priceSource = "tsm", showYellow = false } }
+    assert.are.equal("priceSource tsm, cheapIsSafe on, showYellow off, vendorPulse on, makeRoomPlan on, tooltipVerdict on, tooltipUses on",
+      MakeSpace.Commands.SettingsText())
+    _G.MakeSpaceAccountDB = nil
+  end)
+
+  it("notes a yellow dot the player has hidden, and says nothing for anything else", function()
+    _G.MakeSpaceAccountDB = { settings = { showYellow = false } }
+    assert.is_truthy(MakeSpace.Commands.SettingNote({ verdict = "yellow" }):find("Show yellow dots", 1, true))
+    assert.is_nil(MakeSpace.Commands.SettingNote({ verdict = "green" }))
+    assert.is_nil(MakeSpace.Commands.SettingNote({}))
+    _G.MakeSpaceAccountDB = nil
+    assert.is_nil(MakeSpace.Commands.SettingNote({ verdict = "yellow" }))
+  end)
+end)
+
+describe("Commands.SummaryLine with yellow dots turned off", function()
+  it("counts only what is drawn", function()
+    _G.MakeSpaceAccountDB = { settings = { showYellow = false } }
+    assert.are.equal("2 green (30c at a vendor)",
+      MakeSpace.Commands.SummaryLine({ green = 2, yellow = 5, greenValue = 30 }))
+    assert.is_nil(MakeSpace.Commands.SummaryLine({ green = 0, yellow = 5, greenValue = 0 }))
+    _G.MakeSpaceAccountDB = nil
   end)
 end)

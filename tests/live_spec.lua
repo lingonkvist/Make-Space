@@ -1,6 +1,7 @@
 -- MakeSpace: the Auctionator price reader.
 
 _G.MakeSpace = nil
+dofile("src/settings.lua")
 dofile("src/curves.lua")
 dofile("src/auction.lua")
 dofile("src/live.lua")
@@ -291,18 +292,18 @@ describe("Live prices: TradeSkillMaster", function()
     end)
 
     it("TSM first when the setting says so, Auctionator when TSM has no price", function()
-      _G.MakeSpaceDB = { priceSource = "tsm" }
+      _G.MakeSpaceAccountDB = { settings = { priceSource = "tsm" } }
       local price, _, _, _, _, source = MakeSpace.Live.FreshPrice(item, auctionator(300, 1), {}, tsm(900))
       assert.are.equal(900, price)
       assert.are.equal("tsm", source)
       assert.are.equal(300, (MakeSpace.Live.FreshPrice(item, auctionator(300, 1), {}, tsm(nil))))
-      _G.MakeSpaceDB = nil
+      _G.MakeSpaceAccountDB = nil
     end)
 
     it("an unknown setting means the default", function()
-      _G.MakeSpaceDB = { priceSource = "nonsense" }
+      _G.MakeSpaceAccountDB = { settings = { priceSource = "nonsense" } }
       assert.are.equal(300, (MakeSpace.Live.FreshPrice(item, auctionator(300, 1), {}, tsm(900))))
-      _G.MakeSpaceDB = nil
+      _G.MakeSpaceAccountDB = nil
     end)
 
     it("an old Auctionator price is still handed back when TSM has nothing", function()
@@ -314,9 +315,9 @@ describe("Live prices: TradeSkillMaster", function()
 
     it("names the choices the setting accepts", function()
       assert.are.equal("auctionator", MakeSpace.Live.PriceSource())
-      _G.MakeSpaceDB = { priceSource = "tsm" }
+      _G.MakeSpaceAccountDB = { settings = { priceSource = "tsm" } }
       assert.are.equal("tsm", MakeSpace.Live.PriceSource())
-      _G.MakeSpaceDB = nil
+      _G.MakeSpaceAccountDB = nil
     end)
   end)
 
@@ -338,9 +339,9 @@ describe("Live prices: TradeSkillMaster", function()
     local tsmOnly = MakeSpace.Live.StatusLine()
     _G.Auctionator = { API = { v1 = auctionator(1, 0) } }
     local both = MakeSpace.Live.StatusLine()
-    _G.MakeSpaceDB = { priceSource = "tsm" }
+    _G.MakeSpaceAccountDB = { settings = { priceSource = "tsm" } }
     local tsmFirst = MakeSpace.Live.StatusLine()
-    _G.MakeSpaceDB = nil
+    _G.MakeSpaceAccountDB = nil
     _G.TSM_API = nil
     local auctionatorOnly = MakeSpace.Live.StatusLine()
     _G.Auctionator = nil

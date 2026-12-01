@@ -3,7 +3,7 @@
 ## Notes: Colored dots on bag items that mark what to delete, vendor, bank or keep
 ## Author: lingonkvist
 ## Category: Inventory
-## Version: 0.7.7
+## Version: 0.7.8
 ## IconTexture: Interface\AddOns\MakeSpace\textures\icon
 ## SavedVariables: MakeSpaceAccountDB
 ## SavedVariablesPerCharacter: MakeSpaceDB
@@ -11,6 +11,8 @@
 ## X-Curse-Project-ID: 1784913
 
 src\bags.lua
+src\settings.lua
+src\settingspanel.lua
 src\safety.lua
 src\progress.lua
 src\notes.lua

@@ -183,8 +183,13 @@ local function startPulseDriver()
   end
 end
 
+--- Has the player turned this setting off? (Without the settings module nothing is.)
+local function settingIsOff(key)
+  return MakeSpace.Settings ~= nil and MakeSpace.Settings.Get(key) == false
+end
+
 local function pulseEnabled()
-  return not (MakeSpaceDB and MakeSpaceDB.vendorPulse == false)
+  return not settingIsOff("vendorPulse")
 end
 
 local function setPulse(dot, on)
@@ -215,7 +220,10 @@ local dotSlots = setmetatable({}, { __mode = "k" })
 
 local function applyDot(dot, result, bagID, slotID)
   -- quiet: a verdict held back while a make-room plan shows only the slots to delete.
-  if result and result.verdict and not result.quiet then
+  -- A yellow is also left undrawn when the player turned yellow dots off; the delete
+  -- glow of a slot marked for loot is separate and stays.
+  if result and result.verdict and not result.quiet
+      and not (result.verdict == "yellow" and settingIsOff("showYellow")) then
     local pulses = shouldPulse(result) and true or false
     dot:SetTexture(TEXTURES[result.verdict])
     -- Blizzard's bags repaint often, and a repaint must not knock a pulsing dot
@@ -930,8 +938,16 @@ function MakeSpace.Overlay.UpdateAll()
   -- Baganator only repaints a button when it refreshes it, so ask it to when
   -- our results changed (a dot moved to another slot). Not on every scan: a
   -- refresh resets Baganator's own borders and highlights.
-  if MakeSpace.Scanner.ResultsChanged and MakeSpace.Scanner.ResultsChanged()
-      and Baganator and Baganator.API and Baganator.API.RequestItemButtonsRefresh then
+  if MakeSpace.Scanner.ResultsChanged and MakeSpace.Scanner.ResultsChanged() then
+    MakeSpace.Overlay.RefreshBagAddons()
+  end
+end
+
+--- Ask the bag addons that draw their own buttons to redraw them. UpdateAll does it
+-- when the scan changed something; a setting that changes only what is drawn (yellow
+-- dots off) leaves the scan as it was, so the entry point calls this itself.
+function MakeSpace.Overlay.RefreshBagAddons()
+  if Baganator and Baganator.API and Baganator.API.RequestItemButtonsRefresh then
     pcall(Baganator.API.RequestItemButtonsRefresh)
   end
 end

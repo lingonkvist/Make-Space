@@ -115,6 +115,7 @@ function MakeSpace.Commands.SetupFacts()
       return nil
     end },
     { key = "livePrices", label = "Live prices", read = function() return MakeSpace.Live.StatusLine() end },
+    { key = "settings", label = "Settings", read = function() return MakeSpace.Commands.SettingsText() end },
     { key = "safetyChecks", label = "Safety checks", read = function()
       return table.concat(MakeSpace.Safety.Names(), ", ")
     end },
@@ -145,6 +146,28 @@ function MakeSpace.Commands.ReadFacts(facts)
     end
   end
   return read
+end
+
+--- Every setting and its value on one line, spelled as in the code so a bug report
+-- says exactly what was on.
+function MakeSpace.Commands.SettingsText()
+  local parts = {}
+  for _, def in ipairs(MakeSpace.Settings.Definitions()) do
+    local value = MakeSpace.Settings.Get(def.key)
+    if def.kind == "boolean" then value = value and "on" or "off" end
+    parts[#parts + 1] = def.key .. " " .. tostring(value)
+  end
+  return table.concat(parts, ", ")
+end
+
+--- A line for /makespace why when a setting is the reason an item has no dot.
+-- @param result table  the item's result
+-- @return string|nil
+function MakeSpace.Commands.SettingNote(result)
+  if result and result.verdict == "yellow" and MakeSpace.Settings.Get("showYellow") == false then
+    return "this one is yellow, and Show yellow dots is off in the settings, so no dot is drawn"
+  end
+  return nil
 end
 
 --- The facts as chat lines for /makespace status.
@@ -202,7 +225,9 @@ function MakeSpace.Commands.SummaryLine(summary)
     parts[#parts + 1] = summary.green .. " green (" .. MakeSpace.Verdict.FormatMoney(summary.greenValue)
       .. " at a vendor)"
   end
-  if summary.yellow > 0 then parts[#parts + 1] = summary.yellow .. " yellow" end
+  if summary.yellow > 0 and MakeSpace.Settings.Get("showYellow") ~= false then
+    parts[#parts + 1] = summary.yellow .. " yellow"
+  end
   if #parts == 0 then return nil end
   return table.concat(parts, ", ")
 end
@@ -300,7 +325,7 @@ local COMMAND_HANDLERS = {
     print("  /makespace list           - Show your marked items")
     print("  Alt-right-click an item in your bags to set its dot from a menu.")
     print("  /makespace prices auctionator|tsm - Which addon's prices come first (the other fills in)")
-    print("  /makespace pulse          - Turn on or off the swell on sellable greens at a vendor")
+    print("  /makespace settings       - Open the options panel (Options > AddOns > Make Space)")
     print("  /makespace summary        - What the dots in your bags add up to")
     print("  /makespace help           - Show this message")
     print("  [item] can be a shift-clicked link, an item ID or an item name.")
@@ -354,6 +379,8 @@ local COMMAND_HANDLERS = {
     print("  class " .. tostring(item.classID) .. ", quality " .. tostring(item.quality)
       .. ", your faction " .. tostring(explained.faction))
     print("  verdict: " .. (result.verdict or "none") .. (result.reason and (" - " .. result.reason) or ""))
+    local settingNote = MakeSpace.Commands.SettingNote(result)
+    if settingNote then print("  " .. settingNote) end
     -- A green that Safety dropped is the most useful thing to see here.
     for _, entry in ipairs(explained.trace or {}) do
       if entry.blockedBy then
@@ -457,23 +484,14 @@ local COMMAND_HANDLERS = {
       say("Live prices: " .. priceOrderText(MakeSpace.Live.PriceSource()))
       return
     end
-    MakeSpaceDB = MakeSpaceDB or {}
-    MakeSpaceDB.priceSource = choice
-    MakeSpace.Live.ClearCache()
-    refreshDots()
+    -- The change listener (the entry point) drops kept prices and repaints.
+    MakeSpace.Settings.Set("priceSource", choice)
     say("Live prices: " .. priceOrderText(choice))
   end,
-  pulse = function(argument)
-    MakeSpaceDB = MakeSpaceDB or {}
-    local word = (argument or ""):lower():match("^%s*(%a*)")
-    if word == "on" then
-      MakeSpaceDB.vendorPulse = true
-    elseif word == "off" then
-      MakeSpaceDB.vendorPulse = false
-    else
-      MakeSpaceDB.vendorPulse = MakeSpaceDB.vendorPulse == false
+  settings = function()
+    if not MakeSpace.SettingsPanel.Open() then
+      say("The options panel is not available here. The price order can still be set with /makespace prices auctionator|tsm.")
     end
-    say("Green dots pulse at a vendor: " .. (MakeSpaceDB.vendorPulse ~= false and "on" or "off"))
   end,
   loot = function()
     local plan = MakeSpace.Scanner.MakeRoomSummary()

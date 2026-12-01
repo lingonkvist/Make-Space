@@ -2,6 +2,7 @@
 
 _G.MakeSpace = nil
 dofile("src/bags.lua")
+dofile("src/settings.lua")
 dofile("src/overlay.lua")
 
 local function makeDotTexture()
@@ -170,14 +171,45 @@ describe("Ellesmere Bags adapter", function()
     local button = makeButton(0, 1)
     installEllesmere({ button })
     installScanner({ ["0:1"] = { verdict = "green", sellable = true } })
-    _G.MakeSpaceDB = { vendorPulse = false }
+    _G.MakeSpaceAccountDB = { settings = { vendorPulse = false } }
 
     MakeSpace.Overlay.SetVendorOpen(true)
     assert.is_nil(driver.script)
 
     MakeSpace.Overlay.SetVendorOpen(false)
-    _G.MakeSpaceDB = nil
+    _G.MakeSpaceAccountDB = nil
     _G.CreateFrame = nil
+    _G.EllesmereUI = nil
+  end)
+
+  it("draws no yellow dot when the player turned yellow dots off, and still draws green", function()
+    local button = makeButton(0, 1)
+    local other = makeButton(0, 2)
+    installEllesmere({ button, other })
+    installScanner({ ["0:1"] = { verdict = "yellow" }, ["0:2"] = { verdict = "green" } })
+    _G.MakeSpaceAccountDB = { settings = { showYellow = false } }
+
+    MakeSpace.Overlay.UpdateAll()
+    assert.is_false(button.dots[1].shown)
+    assert.is_true(other.dots[1].shown)
+
+    _G.MakeSpaceAccountDB = nil
+    MakeSpace.Overlay.UpdateAll()
+    assert.is_true(button.dots[1].shown)
+    _G.EllesmereUI = nil
+  end)
+
+  it("keeps the delete glow on a slot marked for the loot, even with yellow dots off", function()
+    local button = makeButton(0, 3)
+    installEllesmere({ button })
+    installScanner({ ["0:3"] = { verdict = "yellow", glow = true } })
+    _G.MakeSpaceAccountDB = { settings = { showYellow = false } }
+
+    MakeSpace.Overlay.UpdateAll()
+    assert.is_truthy(#button.dots >= 8)
+    for i = 2, #button.dots do assert.is_truthy(button.dots[i].shown) end
+
+    _G.MakeSpaceAccountDB = nil
     _G.EllesmereUI = nil
   end)
 
@@ -637,6 +669,27 @@ describe("Baganator adapter", function()
     assert.are.equal("TOPRIGHT", dot.point[3])
     assert.is_truthy(dot.point[4] + 8 > 0)
     assert.is_truthy(dot.point[5] + 8 > 0)
+    tearDown()
+  end)
+
+  it("is only asked to redraw when the scan changed something, unless a setting forces it", function()
+    installBaganator()
+    local refreshes = 0
+    _G.Baganator.API.RequestItemButtonsRefresh = function() refreshes = refreshes + 1 end
+    MakeSpace.Scanner.ResultsChanged = function() return false end
+    MakeSpace.Overlay.UpdateAll()
+    assert.are.equal(0, refreshes)
+    MakeSpace.Overlay.RefreshBagAddons()
+    assert.are.equal(1, refreshes)
+    tearDown()
+  end)
+
+  it("a forced redraw is safe without Baganator, and when Baganator raises an error", function()
+    installBaganator()
+    _G.Baganator.API.RequestItemButtonsRefresh = function() error("boom") end
+    MakeSpace.Overlay.RefreshBagAddons()
+    _G.Baganator = nil
+    MakeSpace.Overlay.RefreshBagAddons()
     tearDown()
   end)
 

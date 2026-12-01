@@ -1617,6 +1617,13 @@ local function auctionPaysNothingWorthListing(item, state)
   return (item.sellPrice or 0) == 0 and costsNextToNothing(item, state)
 end
 
+-- The "Green for stacks worth very little" setting. Off, a stack worth next to
+-- nothing gets no green: its yellow hint stays, or it stays silent. An unset state
+-- counts as on. The setting can only take a green away, never give one.
+local function greensForCheapStacks(state)
+  return state.cheapIsSafe ~= false
+end
+
 --- Run one rule and apply the safety check to a green.
 -- @return table  { verdict, reason, detail, tag, heading, blockedBy, auctionNote,
 --   auctionNoteLive, worthLittle }. worthLittle: a green that only says the stack
@@ -1631,8 +1638,9 @@ local function runRule(rule, item, state)
   end
   if verdict == "yellow" and rule.cheapIsGreen and costsNextToNothing(item, state) then
     -- No reason to keep a stack that costs next to nothing to buy again, so no hint.
-    -- Green only when it is also safe to say so; otherwise the item stays silent.
-    if cheapToRebuy(item, state)
+    -- Green only when it is also safe to say so (and the player has not turned
+    -- these greens off); otherwise the item stays silent.
+    if greensForCheapStacks(state) and cheapToRebuy(item, state)
         and not MakeSpace.Safety.Blocker(item, rule.worthlessOverrides or WORTHLESS_OVERRIDES) then
       local what = type(heading) == "table" and heading.detail or nil
       return { verdict = "green", reason = greenNote("cheap_to_rebuy", what or reason), worthLittle = true }
@@ -1646,7 +1654,8 @@ local function runRule(rule, item, state)
     -- The auction pays too little to suggest it. When the whole stack is also
     -- worth next to nothing, it is safe to just vendor it.
     local hinted = type(heading) == "table" and heading.hintsAuction == true
-    if notWorth and rule.worthlessIsGreen and (hinted or not rule.worthlessOnlyForAuctionHints) then
+    if notWorth and rule.worthlessIsGreen and greensForCheapStacks(state)
+        and (hinted or not rule.worthlessOnlyForAuctionHints) then
       local value = Auction.SlotValueIfKnown(item, state)
       if value and value <= worthLittleCopper(state)
           and not MakeSpace.Safety.Blocker(item, rule.worthlessOverrides or WORTHLESS_OVERRIDES) then

@@ -4,6 +4,7 @@
 
 _G.MakeSpace = nil
 dofile("src/bags.lua")
+dofile("src/settings.lua")
 dofile("src/safety.lua")
 dofile("src/progress.lua")
 dofile("src/notes.lua")
@@ -1313,5 +1314,61 @@ describe("Scanner: tooltip reads are kept", function()
     MakeSpace.Scanner.ScanAll()
     ITEMS[801] = nil
     assert.are.equal(2, tipReads)
+  end)
+end)
+
+describe("Scanner: settings that change what is judged", function()
+  local function withSettings(values, fn)
+    _G.MakeSpaceAccountDB = { settings = values }
+    local ok, err = pcall(fn)
+    _G.MakeSpaceAccountDB = nil
+    assert.is_truthy(ok, err)
+  end
+
+  it("hands the verdict the green-for-cheap-stacks setting", function()
+    setUp({ [0] = { { id = 300 } } }, {})
+    local seen = {}
+    local judge = MakeSpace.Verdict.Judge
+    MakeSpace.Verdict.Judge = function(item, state)
+      seen[#seen + 1] = state.cheapIsSafe
+      return judge(item, state)
+    end
+    withSettings({ cheapIsSafe = false }, function() MakeSpace.Scanner.ScanAll() end)
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    MakeSpace.Verdict.Judge = judge
+    assert.are.equal(false, seen[1])
+    assert.are.equal(true, seen[2])
+  end)
+
+  it("judges again when the setting changes, without anyone clearing the cache", function()
+    setUp({ [0] = { { id = 300 } } }, {})
+    local judged = 0
+    local judge = MakeSpace.Verdict.Judge
+    MakeSpace.Verdict.Judge = function(item, state)
+      judged = judged + 1
+      return judge(item, state)
+    end
+    MakeSpace.Scanner.ScanAll()
+    MakeSpace.Scanner.ScanAll()
+    assert.are.equal(1, judged) -- same setting: the cached verdict is reused
+    withSettings({ cheapIsSafe = false }, function() MakeSpace.Scanner.ScanAll() end)
+    MakeSpace.Verdict.Judge = judge
+    assert.are.equal(2, judged)
+  end)
+
+  it("makes no plan for the loot when the make-room setting is off", function()
+    setUp({ [0] = { { id = 100, count = 20 }, { id = 300 }, { id = 400 } } },
+      { [0] = 0 }, { { id = 100, qty = 3 } })
+    MakeSpace.Scanner.RefreshLoot()
+    withSettings({ makeRoomPlan = false }, function()
+      MakeSpace.Scanner.ScanAll()
+      assert.is_false(MakeSpace.Scanner.MakeRoomSummary().active)
+      assert.are.equal(0, #MakeSpace.Scanner.PlannedDeletes())
+      assert.is_nil(MakeSpace.Scanner.GetResult(0, 2).glow)
+    end)
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    assert.is_true(MakeSpace.Scanner.MakeRoomSummary().active) -- on again: the plan is back
   end)
 end)
