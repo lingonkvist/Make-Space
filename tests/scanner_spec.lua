@@ -875,6 +875,18 @@ describe("Scanner: grays worth some silver", function()
     assert.is_nil(dearer.verdict)
   end)
 
+  it("leaves a gray the game flags as a quest item without a dot, and lights the next one", function()
+    setUp({ [0] = { { id = 300 }, { id = 400 } } }, { [0] = 0 })
+    local real = _G.C_Container.GetContainerItemQuestInfo
+    _G.C_Container.GetContainerItemQuestInfo = function(bag, slot)
+      if slot == 1 then return { isQuestItem = true, questID = nil, isActive = false } end
+    end
+    MakeSpace.Scanner.ScanAll()
+    _G.C_Container.GetContainerItemQuestInfo = real
+    assert.is_nil(MakeSpace.Scanner.GetResult(0, 1).verdict)
+    assert.are.equal("Cheapest gray, sells for 9c", MakeSpace.Scanner.GetResult(0, 2).reason)
+  end)
+
   it("lights every gray that sells while a vendor window is open", function()
     setUp({ [0] = { { id = 600 }, { id = 700 }, { id = 300 }, { id = 1002 } } }, { [0] = 0 })
     MakeSpace.Scanner.SetVendorOpen(true)
@@ -886,11 +898,9 @@ describe("Scanner: grays worth some silver", function()
     end
     assert.are.equal("Gray, sells for 5s", MakeSpace.Scanner.GetResult(0, 1).reason)
     assert.are.equal("Gray, sells for 8s", MakeSpace.Scanner.GetResult(0, 2).reason)
-    -- No vendor price: nothing to sell, so it is thinned as usual (here the only
-    -- one, so it keeps its delete dot) and never offered to a vendor.
+    -- No vendor price: a token, not junk (see the verdict tests), so it gets no dot at all.
     local unsellable = MakeSpace.Scanner.GetResult(0, 4)
-    assert.are.equal("green", unsellable.verdict)
-    assert.are.equal("Cheapest gray, no vendor value", unsellable.reason)
+    assert.is_nil(unsellable.verdict)
     assert.is_truthy(not unsellable.sellable)
     MakeSpace.Scanner.SetVendorOpen(false)
   end)

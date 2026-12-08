@@ -281,7 +281,7 @@ local GREEN_NOTES = {
     return "Gray, sells for " .. valueText
   end,
   cheapest_gray = function(valueText)
-    return "Cheapest gray, " .. (valueText and ("sells for " .. valueText) or "no vendor value")
+    return "Cheapest gray, sells for " .. valueText
   end,
   cheap_to_rebuy = function(detail)
     -- detail is what the item is for ("Used from Cooking 145"): the green says why it

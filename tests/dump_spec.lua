@@ -58,6 +58,17 @@ describe("Dump.Format", function()
     assert.are.equal("2/20", row[25])
   end)
 
+  it("ends each row with whether the game flags the item as a quest item", function()
+    local text = MakeSpace.Dump.Format(snapshotWith({
+      { bag = 0, slot = 1, id = 281149, gameQuestItem = true },
+      { bag = 0, slot = 2, id = 2589, gameQuestItem = false },
+    }), {})
+    local header = split(text:match("# columns: ([^\n]*)"))
+    assert.are.equal("gameQuestItem", header[#header])
+    assert.are.equal("1", split(text:match("\n(0;1;281149[^\n]*)"))[#header])
+    assert.are.equal("0", split(text:match("\n(0;2;2589[^\n]*)"))[#header])
+  end)
+
   it("leaves missing values empty and writes booleans as 1 and 0", function()
     local text = MakeSpace.Dump.Format(snapshotWith({
       { bag = 1, slot = 1, id = 9, isBound = true, isKept = false },

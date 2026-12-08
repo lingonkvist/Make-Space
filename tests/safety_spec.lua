@@ -88,6 +88,38 @@ describe("Safety.Protections", function()
     for _, name in ipairs(MakeSpace.Safety.Protections(starter)) do names[name] = true end
     assert.is_truthy(names.open_quest_starter)
   end)
+
+  -- Some quest items are in no table at all: the gray ones the guides tell you to hold
+  -- (Memories of Valor) are class 15 with no quest data. The game knows they are quest
+  -- items, so its flag is the hold, for exactly the items nothing else covers.
+  local function names(item)
+    local found = {}
+    for _, name in ipairs(MakeSpace.Safety.Protections(item)) do found[name] = true end
+    return found
+  end
+
+  it("protects an item the game flags as a quest item when no quest data knows it", function()
+    assert.is_truthy(names({ id = 281149, classID = 15, gameQuestItem = true }).game_quest_item)
+    assert.is_nil(names({ id = 281149, classID = 15, gameQuestItem = false }).game_quest_item)
+    assert.is_nil(names({ id = 281149, classID = 15 }).game_quest_item)
+  end)
+
+  it("leaves a flagged item to the quest rules when the quest data does know it", function()
+    local done = { id = 990307, classID = 12, gameQuestItem = true,
+      questItemQuestIDs = { 1 }, allQuestObjectivesCompleted = true }
+    assert.is_nil(names(done).game_quest_item)
+  end)
+
+  it("leaves a flagged quest starter to the starter rules", function()
+    local starter = { id = 990308, classID = 12, gameQuestItem = true,
+      startsQuestID = 5, startsQuestCompleted = true }
+    assert.is_nil(names(starter).game_quest_item)
+  end)
+
+  it("leaves a flagged item that only the other faction's quests use to its own rule", function()
+    local other = { id = 990309, classID = 15, gameQuestItem = true, otherFactionQuestsOnly = true }
+    assert.is_nil(names(other).game_quest_item)
+  end)
 end)
 
 describe("Safety.Blocker", function()

@@ -499,6 +499,7 @@ local function buildItem(itemID, isBound, questInfo, state, count, hasLoot)
     isKept = MakeSpace.Overrides.IsKept(itemID),
     isFlagged = MakeSpace.Overrides.IsFlagged(itemID),
     isMarkedGreen = MakeSpace.Overrides.IsMarkedGreen(itemID),
+    gameQuestItem = questInfo ~= nil and questInfo.isQuestItem == true,
     inEquipmentSet = itemsInEquipmentSets()[itemID] == true,
     questProvided = MakeSpace.Verdict.IsQuestProvided(itemID, classID, subClassID, isEquippable),
   }
@@ -1549,6 +1550,7 @@ function MakeSpace.Scanner.CollectInventory()
           isKept = MakeSpace.Overrides.IsKept(itemID),
           isFlagged = MakeSpace.Overrides.IsFlagged(itemID),
           isMarkedGreen = MakeSpace.Overrides.IsMarkedGreen(itemID),
+          gameQuestItem = questInfo ~= nil and questInfo.isQuestItem == true,
           lootable = containerInfo.hasLoot and true or false,
           verdict = result and result.verdict,
           reason = result and result.reason,

@@ -1465,11 +1465,30 @@ describe("Gray items by vendor value", function()
     assert.is_nil(verdict)
   end)
 
-  it("grays with no vendor value are green", function()
-    local verdict, reason = MakeSpace.Verdict.Evaluate(gray({ sellPrice = 0 }), stateAtLevel(30))
+  -- A gray nobody will buy is not a leftover but a token: the game's own quest items that
+  -- are gray (the Story of Morgan Ladimore, Memories of Valor) have no sell price and are
+  -- in no quest table, so "cheapest gray" used to light them first. Of the 1,497 grays in
+  -- the client data that do sell, none is in the quest data.
+  it("a gray with no vendor value gets no verdict: it is a token, not junk", function()
+    assert.is_nil((MakeSpace.Verdict.Evaluate(gray({ sellPrice = 0 }), stateAtLevel(30))))
+  end)
 
-    assert.are.equal("green", verdict)
-    assert.are.equal("Cheapest gray, no vendor value", reason)
+  it("the gray quest items the guides ask you to hold get no green while the quest is open", function()
+    local morgan = { id = 2154, name = "The Story of Morgan Ladimore", quality = 0, classID = 15,
+      subClassID = 0, bindType = 1, isBound = true, sellPrice = 0, count = 1 }
+    local valor = { id = 281149, name = "Memories of Valor", quality = 0, classID = 15,
+      subClassID = 0, bindType = 1, isBound = true, sellPrice = 0, count = 1 }
+    assert.is_nil((MakeSpace.Verdict.Evaluate(morgan, stateAtLevel(30))))
+    assert.is_nil((MakeSpace.Verdict.Evaluate(valor, stateAtLevel(24))))
+  end)
+
+  it("a gray the game flags as a quest item gets no green, whatever it sells for", function()
+    assert.is_nil((MakeSpace.Verdict.Evaluate(gray({ gameQuestItem = true }), stateAtLevel(30))))
+    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(gray({ gameQuestItem = false }), stateAtLevel(30))))
+  end)
+
+  it("a gray that sells for even 1c is still judged by its value", function()
+    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(gray({ sellPrice = 1 }), stateAtLevel(30))))
   end)
 
   it("a gray that sells for real money is yellow and says so", function()
@@ -1726,8 +1745,6 @@ describe("Reason wording", function()
   end)
 
   it("the gray that keeps its dot says it is the cheapest", function()
-    assert.are.equal("Cheapest gray, sells for 5c", MakeSpace.Verdict.PoorQualityReason(5))
-    assert.are.equal("Cheapest gray, no vendor value", MakeSpace.Verdict.PoorQualityReason(0))
     assert.are.equal("Cheapest gray, sells for 5c", MakeSpace.Verdict.PoorQualityReason(5))
   end)
 end)
@@ -2965,7 +2982,6 @@ describe("Yellow headings", function()
       { { "vendor_beats_auction", "3s", "4s", true },  "Vendor 3s, auction about 4s", nil },
       { { "vendor_beats_auction", "3s", "4s", false }, "Vendor 3s, auction up to 4s", nil },
       { { "cheapest_gray", "5c" },             "Cheapest gray, sells for 5c", nil },
-      { { "cheapest_gray" },                   "Cheapest gray, no vendor value", nil },
       { { "worth_little", "Outleveled reagent" }, "Outleveled reagent, worth very little", nil },
       { { "worth_little" },                    "Worth very little", nil },
       { { "marked" },                          "Marked by you", nil },

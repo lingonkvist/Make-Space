@@ -101,6 +101,14 @@ local PROTECTIONS = {
   { name = "open_quest_starter", test = function(item)
       return item.startsQuestID ~= nil and not item.startsQuestCompleted
     end },
+  -- The game's own quest-item flag, for the items no table knows: a gray token the
+  -- guides tell you to hold (Memories of Valor) is in no quest data and is not in the
+  -- quest class. An item the quest data does know, or one that starts a quest, is left
+  -- to its own rules, which already say when it is done.
+  { name = "game_quest_item", test = function(item)
+      return item.gameQuestItem == true and item.questItemQuestIDs == nil
+          and item.startsQuestID == nil and not item.otherFactionQuestsOnly
+    end },
 }
 
 --- Every protection that applies to this item, in a fixed order.

@@ -589,7 +589,7 @@ function MakeSpace.Verdict.PoorQualityReason(value, isWorthSilver)
   if isWorthSilver then
     return note("gray_worth", MakeSpace.Verdict.FormatMoney(value))
   end
-  return (greenNote("cheapest_gray", value > 0 and MakeSpace.Verdict.FormatMoney(value) or nil))
+  return (greenNote("cheapest_gray", MakeSpace.Verdict.FormatMoney(value)))
 end
 
 -- Gray items. Cheap ones are safe to delete. One that sells for real money gets
@@ -619,6 +619,8 @@ end
 local function evaluatePoorQuality(item, state)
   if item.quality ~= POOR_QUALITY then return nil end
   if item.questItemQuestIDs then return nil end
+  -- A gray nobody will buy is a token, not junk (see "Gray items by vendor value").
+  if (item.sellPrice or 0) <= 0 then return nil end
   if MakeSpace.Verdict.IsStarterGear(item, state.level) then return nil end
   if MakeSpace.Data.ReagentProfessions
       and MakeSpace.Data.ReagentProfessions[item.id] then

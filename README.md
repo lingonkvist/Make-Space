@@ -22,7 +22,7 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
 - White armor your class cannot wear (yet), or that has no more armor than what you wear in that slot, whatever its quality.
 - White weapons your class can never learn, or that the weapon in the same hand beats by half again in damage per second (a rogue keeps daggers; a one-hander that comes close to your off hand is left alone). Ammo for a class with no matching ranged weapon. Follows Forever's own skill data (rogues use axes there).
 - Omokk's Head once you are out in the world (silent inside any dungeon). It drops again on the next run, so only the slot is at stake.
-- The cheapest gray. Deleting it lights the next. At a vendor, every gray that sells lights green (its price in the tooltip). Gray gear in a slot you wear nothing in gets no dot before level 10 and is never offered by the bags-full button, and an item with a Use effect never gets either.
+- The cheapest gray that sells for something. Deleting it lights the next. At a vendor, every gray that sells lights green (its price in the tooltip). Gray gear in a slot you wear nothing in gets no dot before level 10 and is never offered by the bags-full button, and an item with a Use effect never gets either.
 - Trade goods that no recipe or quest uses.
 - Recipes you already know, when they are soulbound (nothing can use or sell them).
 - Lore books with no use: the Tale of I'lalai books. The Crystal Pylon User's Manual is tied to its quest, "Making Sense of It", and goes green with it. A quest that still asks for one keeps it safe.

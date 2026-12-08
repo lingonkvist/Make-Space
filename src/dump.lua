@@ -10,7 +10,7 @@ local COLUMNS = {
   "class", "subclass", "equipSlot", "bind", "bound", "sellCopper",
   "verdict", "reason", "kept", "flagged",
   "recipeProfs", "quests", "startsQuest", "vendorReagent", "classReagent",
-  "wornQualityIlvl", "lootable", "markedGreen",
+  "wornQualityIlvl", "lootable", "markedGreen", "gameQuestItem",
 }
 
 -- The column separator. Not a pipe: the game treats "|" as the start of an
@@ -60,6 +60,7 @@ local function rowCells(row)
     questCell(row.quests), startsQuestCell(row),
     cell(row.isVendorReagent), cell(row.isClassReagent),
     wornCell(row.equippedInSlots), cell(row.lootable), cell(row.isMarkedGreen),
+    cell(row.gameQuestItem),
   }
 end
 
