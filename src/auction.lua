@@ -224,7 +224,7 @@ local function priceNote(item, ceiling, source)
   local money = MakeSpace.Verdict.FormatMoney
   -- A live price is the real price now ("about"); the snapshot is a cheap-end
   -- ceiling ("up to"); a floor is a lowest price ("from"), so it is rounded down.
-  local approx = source == "live" and "about " or source == "floor" and "from " or "up to "
+  local approx = (source == "live" or source == "scan") and "about " or source == "floor" and "from " or "up to "
   if source == "floor" then
     ceiling = ceiling < COPPER_PER_SILVER and ceiling or math.floor(ceiling / COPPER_PER_SILVER) * COPPER_PER_SILVER
   end

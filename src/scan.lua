@@ -335,7 +335,8 @@ end
 
 -- ---------------------------------------------------------------------------
 -- When to offer a scan. The offer must not nag: it is for a player with no price
--- addon and no fresh scan, the first "Later" waits three days, and after that it
+-- fresh scan (Auctionator or TSM or neither: the scan reads the whole house, which no price
+-- addon does), the first "Later" waits three days, and after that it
 -- comes at most once a day, on a visit to the auction house.
 
 MakeSpace.Scan.PROMPT_FIRST_SNOOZE_DAYS = 3
@@ -343,7 +344,7 @@ local PROMPT_MIN_SECONDS = 20 * 3600
 
 --- Should the offer show now?
 -- @param db table  the account saved variables (the offer's state is kept in db.scanPrompt)
--- @param ctx table  enabled, ownHouse, knownMarket, covered (a price addon is there),
+-- @param ctx table  enabled, ownHouse, knownMarket,
 --   usable (a fresh scan is in use), running (a scan is running now)
 -- @return boolean, string|nil why not
 function MakeSpace.Scan.ShouldPrompt(db, ctx, nowSeconds)
@@ -352,7 +353,6 @@ function MakeSpace.Scan.ShouldPrompt(db, ctx, nowSeconds)
   if ctx.running then return false, "a scan is running" end
   if not ctx.knownMarket then return false, "the region or ruleset is not known" end
   if ctx.usable then return false, "a fresh scan is in use" end
-  if ctx.covered then return false, "Auctionator or TradeSkillMaster gives prices" end
   local state = db and db.scanPrompt or {}
   if state.snoozeUntil and nowSeconds < state.snoozeUntil then return false, "snoozed" end
   if state.lastShown and nowSeconds - state.lastShown < PROMPT_MIN_SECONDS then

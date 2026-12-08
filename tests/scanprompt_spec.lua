@@ -10,7 +10,7 @@ local DAY, HOUR = 86400, 3600
 local NOW = 100 * DAY
 
 local function needing(extra)
-  local ctx = { enabled = true, ownHouse = true, covered = false, usable = false, running = false,
+  local ctx = { enabled = true, ownHouse = true, usable = false, running = false,
                 knownMarket = true }
   for k, v in pairs(extra or {}) do ctx[k] = v end
   return ctx
@@ -23,10 +23,6 @@ describe("Scan prompt: when to ask", function()
 
   it("never asks when a fresh scan is in use", function()
     assert.are.equal(false, (MakeSpace.Scan.ShouldPrompt({}, needing({ usable = true }), NOW)))
-  end)
-
-  it("never asks when Auctionator or TradeSkillMaster covers prices", function()
-    assert.are.equal(false, (MakeSpace.Scan.ShouldPrompt({}, needing({ covered = true }), NOW)))
   end)
 
   it("never asks at someone else's house, while scanning, when switched off, or when the market is unknown", function()
@@ -76,7 +72,7 @@ describe("Scan prompt: Later", function()
   end)
 
   it("gives a reason when it does not ask", function()
-    local ok, why = MakeSpace.Scan.ShouldPrompt({}, needing({ covered = true }), NOW)
+    local ok, why = MakeSpace.Scan.ShouldPrompt({}, needing({ usable = true }), NOW)
     assert.are.equal(false, ok)
     assert.is_truthy(type(why) == "string")
   end)
@@ -127,8 +123,7 @@ describe("Scan prompt: the frames", function()
     _G.time = function() return NOW end
     _G.MakeSpaceAccountDB = {}
     dofile("src/market.lua")
-    MakeSpace.Live = { SampleIds = function() return {} end, GivesPrices = function() return false end }
-    MakeSpace.Scan.HouseOpened("Horde", true)
+        MakeSpace.Scan.HouseOpened("Horde", true)
   end
 
   local function popup() for _, f in ipairs(everyFrame) do if f.scripts.OnHide then return f end end end
@@ -152,58 +147,11 @@ describe("Scan prompt: the frames", function()
     assert.is_nil(MakeSpaceAccountDB.scanPrompt)
   end)
 
-  it("leaves the offer out when a price addon is there", function()
-    game()
-    MakeSpace.Live = { SampleIds = function() return {} end, GivesPrices = function() return true end }
-    MakeSpace.ScanUI.HouseOpened()
-    assert.are.equal(false, popup().shown)
-    assert.is_nil(MakeSpaceAccountDB.scanPrompt)
-  end)
-
   it("closing the auction house closes the offer without counting it as Later", function()
     game()
     MakeSpace.ScanUI.HouseOpened()
     MakeSpace.ScanUI.HouseClosed()
     assert.are.equal(false, popup().shown)
     assert.is_nil(MakeSpaceAccountDB.scanPrompt.laters)
-  end)
-end)
-
-describe("Live: does a price addon give prices", function()
-  dofile("src/live.lua")
-  local function api(prices, ages)
-    return {
-      GetAuctionPriceByItemLink = function(_, link) return prices[tonumber(link:match("item:(%d+)"))] end,
-      GetAuctionAgeByItemLink = function(_, link) return ages[tonumber(link:match("item:(%d+)"))] end,
-    }
-  end
-
-  it("samples ids evenly out of a price table", function()
-    local prices = {}
-    for id = 1, 1000 do prices[id] = 5 end
-    local ids = MakeSpace.Live.SampleIds(prices, 40)
-    assert.are.equal(40, #ids)
-    assert.is_truthy(ids[1] < 50 and ids[40] > 950)
-    assert.are.equal(3, #MakeSpace.Live.SampleIds({ [1] = 1, [2] = 1, [3] = 1 }, 40))
-  end)
-
-  it("counts Auctionator as covering when it saw most of the items lately", function()
-    local ids, prices, ages = {}, {}, {}
-    for id = 1, 10 do ids[id] = id; prices[id] = 100; ages[id] = id <= 6 and 1 or 9 end
-    assert.are.equal(0.6, MakeSpace.Live.AuctionatorCoverage(ids, api(prices, ages)))
-    assert.are.equal(true, MakeSpace.Live.GivesPrices(ids, false, api(prices, ages)))
-  end)
-
-  it("does not when its data is old, or empty, or missing", function()
-    local ids, prices, ages = {}, {}, {}
-    for id = 1, 10 do ids[id] = id; prices[id] = 100; ages[id] = 9 end
-    assert.are.equal(false, MakeSpace.Live.GivesPrices(ids, false, api(prices, ages)))
-    assert.are.equal(false, MakeSpace.Live.GivesPrices(ids, false, api({}, {})))
-    assert.are.equal(0, MakeSpace.Live.AuctionatorCoverage(ids, nil))
-    assert.are.equal(0, MakeSpace.Live.AuctionatorCoverage({}, api(prices, ages)))
-  end)
-
-  it("counts TradeSkillMaster as covering whenever it is there", function()
-    assert.are.equal(true, MakeSpace.Live.GivesPrices({}, {}, nil))
   end)
 end)

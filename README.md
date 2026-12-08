@@ -122,7 +122,7 @@ Apart from the price source, which changes whose prices judge an item, a setting
 - **Alt-right-click** an item in your bags: **Default**, **Safe to delete**, **Worth a glance** or **No dot**. Marks are kept account-wide.
 - `/makespace mark green|yellow|none|default [item]`: the same as a command. `[item]` is a shift-clicked link, an ID or a name.
 - `/makespace list`: your marked items.
-- `/makespace scan`: with your own city's auction house open, reads every listing and keeps the prices for your region and ruleset, and uses them in place of the shipped data for seven days. Without a recent scan, and unless TradeSkillMaster or a recently scanned Auctionator gives prices, the auction house offers to scan once a day at most (the first Later waits three days); the options panel can turn the offer off.
+- `/makespace scan`: with your own city's auction house open, reads every listing and keeps the prices for your region and ruleset, and uses them in place of the shipped data for seven days. Without a recent scan, the auction house offers to scan once a day at most (the first Later waits three days); the options panel can turn the offer off.
 - `/makespace summary`: what the dots add up to, for example `9 green (2g 14s at a vendor), 5 yellow`.
 - `/makespace settings`: opens the options panel (Options > AddOns > Make Space), see Settings below.
 - `/makespace prices auctionator|tsm`: which addon's prices come first. The other fills in when the first has nothing, and the snapshot only when neither has.

@@ -31,12 +31,10 @@ local function now() return (_G.time or os.time)() end
 local function context()
   local market, faction = MakeSpace.Scan.GameKey()
   local usable = MakeSpace.Scan.Usable(MakeSpaceAccountDB, market, faction, now())
-  local sample = MakeSpace.Live.SampleIds(MakeSpace.Data and MakeSpace.Data.AuctionPriceCeiling)
   return {
     enabled = MakeSpace.Settings == nil or MakeSpace.Settings.Get("scanPrompt") ~= false,
     ownHouse = MakeSpace.Scan.CannotStartBecause(faction) == nil,
     knownMarket = not tostring(market):find("unknown", 1, true),
-    covered = MakeSpace.Live.GivesPrices(sample),
     usable = usable ~= nil,
     running = MakeSpace.Scan.IsRunning(),
   }

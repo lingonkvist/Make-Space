@@ -151,3 +151,12 @@ describe("Scan: choosing prices in the game", function()
     restore()
   end)
 end)
+
+describe("Scan: how a price from the scan reads in a tooltip", function()
+  it("says about, not up to: it is the player's own market", function()
+    MakeSpace.Verdict = MakeSpace.Verdict or { FormatMoney = function(copper) return copper .. "c" end }
+    local note = MakeSpace.Auction.PriceNote({ sellPrice = 10 }, 500, "scan")
+    assert.is_truthy(note:find("auction about", 1, true))
+    assert.is_truthy(MakeSpace.Auction.PriceNote({ sellPrice = 10 }, 500, "item"):find("auction up to", 1, true))
+  end)
+end)
