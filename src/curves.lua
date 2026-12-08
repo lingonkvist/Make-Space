@@ -72,6 +72,9 @@ end
 -- A version's snapshot price is already the pricey end of that version
 -- (75th percentile, see tools/build_auction_prices.py), so it gets no more.
 local PADDED_SOURCES = { version = true, versions = true }
+-- The player's own scan is their own market a few days ago, not another realm's: it is
+-- not read as higher. It stops being used after a week (src/scan.lua).
+local OWN_MARKET_SOURCES = { scan = true }
 
 -- Prices move, most of all in the first weeks of a new realm. A snapshot older
 -- than a week is read as a little higher for every day beyond it, up to a cap.
@@ -113,7 +116,7 @@ end
 -- 1 for a live price.
 function MakeSpace.Curves.Uncertainty(source, kind, snapshotAgeDays)
   if source == "live" then return 1 end
-  local factor = PADDED_SOURCES[source] and 1 or configFor(kind).uncertainty
+  local factor = (PADDED_SOURCES[source] or OWN_MARKET_SOURCES[source]) and 1 or configFor(kind).uncertainty
   local over = (snapshotAgeDays or 0) - FREE_AGE_DAYS
   if over > 0 then
     factor = factor + math.min(MAX_AGE_UNCERTAINTY, over * UNCERTAINTY_PER_DAY)

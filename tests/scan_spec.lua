@@ -396,7 +396,7 @@ describe("Scan: running a scan", function()
     runToEnd(run, client)
     assert.are.equal("done", run.state)
     assert.is_truthy(run.result.stats.noLink > 0)
-    assert.is_nil(run.result.Variant[600])
+    assert.is_nil(next(run.result.Variant[600]))
     assert.is_truthy(run.result.Ceiling[600])
   end)
 
@@ -490,7 +490,10 @@ describe("Scan: gear whose link has not loaded yet", function()
     assert.are.equal("done", run.state)
     assert.is_truthy(run.result.stats.noLink > 0)
     assert.is_truthy(run.result.Ceiling[600])
-    assert.is_nil(run.result.Variant[600])
+    -- an entry with no version in it: "this item has versions, none known", so no
+    -- version is ever priced as the item
+    assert.is_truthy(run.result.Variant[600])
+    assert.is_nil(next(run.result.Variant[600]))
     assert.is_truthy(client.loadRequests <= MakeSpace.Scan.MAX_LINK_ROUNDS * 4)
   end)
 
@@ -771,5 +774,61 @@ describe("Scan: starting from the auction house", function()
     MakeSpace.Scan.Tick(d)
     assert.is_truthy(said[#said]:find("closed", 1, true))
     assert.is_nil(d.db.scans)
+  end)
+end)
+
+describe("Scan: a lone dump at the cheap end", function()
+  -- Ten single listings near 1000 and one stack of 200 dumped at 5 each: counted in
+  -- units the dump is most of the cheap end, so the plain 25th percentile reads 5.
+  local function market(lowTrimFactor)
+    local acc = MakeSpace.Scan.NewAccumulator({ lowTrimFactor = lowTrimFactor })
+    for i = 1, 10 do acc:Add(900, 1, 1000 + i, nil) end
+    acc:Add(900, 200, 1000, nil) -- 5 a unit
+    return acc:Finish()
+  end
+
+  it("is left alone when no low trim is asked for (the builder's way)", function()
+    assert.are.equal(5, market(nil).Ceiling[900])
+  end)
+
+  it("is dropped when listings far under the median are trimmed", function()
+    local result = market(3)
+    assert.are.equal(1003, result.Ceiling[900])
+    assert.are.equal(1, result.stats.trimmedLow)
+  end)
+
+  it("keeps an honest cheap end", function()
+    local acc = MakeSpace.Scan.NewAccumulator({ lowTrimFactor = 3 })
+    for i = 1, 12 do acc:Add(901, 1, 700 + i * 20, nil) end
+    local result = acc:Finish()
+    assert.is_truthy(result.Ceiling[901] <= 800)
+    assert.are.equal(0, result.stats.trimmedLow)
+  end)
+
+  it("does not trim when there are too few listings to know a median", function()
+    local kept, dropped = MakeSpace.Scan.TrimLow({ { 1, 1 }, { 1000, 1 } }, 3)
+    assert.are.equal(2, #kept)
+    assert.are.equal(0, dropped)
+  end)
+end)
+
+describe("Scan: listings whose version is not known", function()
+  it("make every version of that item unknown unless it was seen often enough", function()
+    local acc = MakeSpace.Scan.NewAccumulator({})
+    for i = 1, 10 do acc:Add(950, 1, 1000 + i, nil) end
+    for i = 1, 3 do acc:AddUnlinked(950, 1, 1100 + i) end
+    local result = acc:Finish()
+    assert.is_truthy(result.Ceiling[950])
+    assert.is_truthy(result.Variant[950])
+    assert.is_nil(next(result.Variant[950]))
+    assert.are.equal(3, result.stats.noLink)
+  end)
+
+  it("still price a version that has enough linked listings of its own", function()
+    local acc = MakeSpace.Scan.NewAccumulator({})
+    for i = 1, 9 do acc:Add(951, 1, 2000 + i, "12751") end
+    acc:AddUnlinked(951, 1, 500)
+    local result = acc:Finish()
+    assert.is_truthy(result.Variant[951]["12751"])
   end)
 end)

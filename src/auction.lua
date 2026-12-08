@@ -63,7 +63,8 @@ end
 -- very different prices, so when the data lists versions only the player's own
 -- counts: a version with no price gives nothing (it may be the rare, expensive
 -- one), never the item's price.
--- @return number|nil ceiling, string source ("version", "item" or "unknown")
+-- @return number|nil ceiling, string source ("version", "item", "scan" or "unknown"; "scan"
+-- is an item's price from the player's own scan)
 local function snapshotCeilingFor(item)
   local data = MakeSpace.Data or {}
   local versions = data.AuctionVariantCeiling and data.AuctionVariantCeiling[item.id]
@@ -73,7 +74,7 @@ local function snapshotCeilingFor(item)
     return nil, "unknown"
   end
   local prices = data.AuctionPriceCeiling
-  return prices and prices[item.id], "item"
+  return prices and prices[item.id], data.AuctionFromScan and "scan" or "item"
 end
 
 -- A fresh price from the player's own auction house (item.livePrice, set only when
@@ -174,7 +175,7 @@ local function ceilingFor(item)
   -- no snapshot price it decides nothing.
   if item.bonusKey then
     if not snapshot or source == "unknown" then return snapshot, source end
-    local fraction = source == "item" and LIVE_LOWBALL_FRACTION or VERSION_FLOOR_FRACTION
+    local fraction = (source == "item" or source == "scan") and LIVE_LOWBALL_FRACTION or VERSION_FLOOR_FRACTION
     return math.max(live, snapshot * fraction), source
   end
   return live, "live"

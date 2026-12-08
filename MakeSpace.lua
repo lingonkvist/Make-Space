@@ -217,11 +217,15 @@ local function onPlayerLogin(self)
     local ok, value = pcall(call, ...)
     return ok and value or nil
   end
-  MakeSpace.Market.Select(
-    MakeSpace.Market.RegionOf(GetNormalizedRealmName and read(GetNormalizedRealmName),
-      GetCurrentRegion and read(GetCurrentRegion)),
-    UnitFactionGroup and read(UnitFactionGroup, "player"))
+  -- The snapshot's market first, and the player's own scan over it when it is fresh.
+  MakeSpace.Scan.SelectPrices()
   MakeSpace.Market.ReleaseUnused()
+  -- A finished scan changes the prices every verdict reads.
+  MakeSpace.Scan.AfterStore = function()
+    MakeSpace.Scan.SelectPrices()
+    MakeSpace.Live.ClearCache()
+    rescanAll()
+  end
 
   hookAuctionatorPrices()
   -- Auctionator may load after MakeSpace, and its database is made at the first
@@ -238,7 +242,8 @@ local function onPlayerLogin(self)
     .. " loaded. Type /makespace help for commands.")
 
   local okNow, now = pcall(time)
-  local notice = okNow and MakeSpace.Curves.SnapshotNotice(
+  local usesScan = MakeSpace.Data and MakeSpace.Data.AuctionFromScan
+  local notice = okNow and not usesScan and MakeSpace.Curves.SnapshotNotice(
     MakeSpace.Curves.SnapshotAgeDays(MakeSpace.Data and MakeSpace.Data.AuctionPricesDate, now))
   if notice then print("|cff54de7d[Make Space]|r " .. notice) end
 end
@@ -289,9 +294,11 @@ local EVENT_HANDLERS = {
     -- faction, and none at all for the neutral goblin house.
     local faction = UnitFactionGroup and select(1, UnitFactionGroup("npc"))
     MakeSpace.Scan.HouseOpened(faction, UnitExists and UnitExists("npc") or false)
+    MakeSpace.ScanUI.HouseOpened()
   end,
   AUCTION_HOUSE_CLOSED   = function()
     MakeSpace.Scan.HouseClosed()
+    MakeSpace.ScanUI.HouseClosed()
     auctionPricesChanged()
   end,
   BANKFRAME_CLOSED       = rescanSoon,

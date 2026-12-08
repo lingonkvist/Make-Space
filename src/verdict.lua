@@ -1568,6 +1568,7 @@ local function checkSellAtVendor(item, state)
       .. (source == "live" and " (live price from Auctionator)"
           or source == "version" and " (this version, bonus " .. tostring(item.bonusKey) .. ")"
           or source == "versions" and " (this version has no price on file, so the dearest listed version)"
+          or source == "scan" and " (whole item, from your own scan)"
           or " (whole item)")
       .. ", limit " .. money(limit)
       .. (within and " (within)" or " (auction pays too much)"))

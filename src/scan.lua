@@ -30,6 +30,8 @@ local COMMODITY_TRIM_FACTOR = 2
 local TRIM_MIN_LISTINGS = 3
 local MIN_LISTINGS = 10          -- fewer listings and an item says nothing
 local MIN_VARIANT_LISTINGS = 8
+-- The player's scan also drops listings under a third of the median (see TrimLow).
+local LOW_TRIM_FACTOR = 3
 -- Gear comes in versions: weapons and armor.
 local GEAR_CLASSES = { [2] = true, [4] = true }
 
@@ -68,6 +70,23 @@ function MakeSpace.Scan.TrimOutliers(sorted, factor)
   return kept, #sorted - #kept
 end
 
+--- Drop the dumped listings: those under the median divided by `factor`. A lone seller
+-- clearing a stack at a fraction of the market would otherwise set the cheap end of the
+-- price, and a price that looks too low is what lets a wrong green stand. Used on the
+-- player's own scan only; the snapshot builder keeps the cheap end as it is.
+-- @return table kept, number dropped
+function MakeSpace.Scan.TrimLow(sorted, factor)
+  if #sorted < TRIM_MIN_LISTINGS then return sorted, 0 end
+  -- The median of the listings, not of the units: the dump is a big stack, and counted
+  -- in units it would be the median itself.
+  local limit = sorted[math.ceil(#sorted / 2)][1] / factor
+  local kept = {}
+  for i = 1, #sorted do
+    if sorted[i][1] >= limit then kept[#kept + 1] = sorted[i] end
+  end
+  return kept, #sorted - #kept
+end
+
 local function byPrice(a, b)
   if a[1] ~= b[1] then return a[1] < b[1] end
   return a[2] < b[2]
@@ -82,13 +101,14 @@ local function sortedPairs(flat)
 end
 
 --- Collects listings and works out the tables.
--- @param opts table  maxCopper, isStackable(itemID) -> boolean
+-- @param opts table  maxCopper, isStackable(itemID) -> boolean, lowTrimFactor (see TrimLow;
+--   none by default)
 function MakeSpace.Scan.NewAccumulator(opts)
   opts = opts or {}
   local maxCopper = opts.maxCopper or MAX_COPPER
   local isStackable = opts.isStackable
-  local items, stacked, versions = {}, {}, {}
-  local stats = { listings = 0, noBuyout = 0, bad = 0, trimmed = 0, noLink = 0, items = 0 }
+  local items, stacked, versions, unlinked = {}, {}, {}, {}
+  local stats = { listings = 0, noBuyout = 0, bad = 0, trimmed = 0, trimmedLow = 0, noLink = 0, items = 0 }
   local acc = { stats = stats }
 
   local function append(list, unit, quantity)
@@ -123,13 +143,31 @@ function MakeSpace.Scan.NewAccumulator(opts)
     end
   end
 
+  --- A piece of gear whose link never loaded: it counts towards the item's price, and
+  -- marks the item as one whose versions are not all known.
+  function acc:AddUnlinked(itemID, count, buyout)
+    local before = stats.listings
+    acc:Add(itemID, count, buyout, nil)
+    if stats.listings > before then
+      unlinked[itemID] = true
+      stats.noLink = stats.noLink + 1
+    end
+  end
+
   function acc:Finish()
     local ceiling, aboveCap, variant = {}, {}, {}
     for itemID, flat in pairs(items) do
       if #flat / 2 >= MIN_LISTINGS then
         local stackable = stacked[itemID] or (isStackable and isStackable(itemID)) or false
         local factor = stackable and COMMODITY_TRIM_FACTOR or ORDINARY_TRIM_FACTOR
-        local kept, dropped = MakeSpace.Scan.TrimOutliers(sortedPairs(flat), factor)
+        -- The dump goes first: counted in units it would also be the median the
+        -- hopeful listings are measured against.
+        local sorted, droppedLow = sortedPairs(flat), 0
+        if opts.lowTrimFactor then
+          sorted, droppedLow = MakeSpace.Scan.TrimLow(sorted, opts.lowTrimFactor)
+          stats.trimmedLow = stats.trimmedLow + droppedLow
+        end
+        local kept, dropped = MakeSpace.Scan.TrimOutliers(sorted, factor)
         stats.trimmed = stats.trimmed + dropped
         local price = MakeSpace.Scan.WeightedPercentile(kept, PERCENTILE)
         if price <= maxCopper then
@@ -155,6 +193,11 @@ function MakeSpace.Scan.NewAccumulator(opts)
         end
       end
       if next(entry) or ceiling[itemID] then variant[itemID] = entry end
+    end
+    -- Gear with listings of unknown version: an empty entry at least, so the version in
+    -- a bag is never priced as the item.
+    for itemID in pairs(unlinked) do
+      if ceiling[itemID] and not variant[itemID] then variant[itemID] = {} end
     end
     return { Ceiling = ceiling, Variant = variant, AboveCap = aboveCap, stats = stats }
   end
@@ -249,6 +292,95 @@ function MakeSpace.Scan.Stored(db, market, house)
   return db and db.scans and db.scans[storeKey(market, house)] or nil
 end
 
+-- A scan older than this is not used: prices move, and a green must never rest on a
+-- market that has moved. Until then it is taken as it is.
+MakeSpace.Scan.MAX_AGE_DAYS = 7
+
+--- The scan that may be used for prices now, or nil and why not.
+-- @return table|nil scan, number|string ageDays or the reason
+function MakeSpace.Scan.Usable(db, market, faction, nowSeconds)
+  if type(market) ~= "string" or market:find("unknown", 1, true) then
+    return nil, "the region or ruleset is not known"
+  end
+  local scan = MakeSpace.Scan.Stored(db, market, faction)
+  if not scan or type(scan.Ceiling) ~= "table" then return nil, "no scan of your faction's house" end
+  if type(scan.time) ~= "number" or type(nowSeconds) ~= "number" then
+    return nil, "the scan has no time"
+  end
+  if scan.time > nowSeconds + 86400 then return nil, "the scan is dated in the future" end
+  local days = math.max(0, math.floor((nowSeconds - scan.time) / 86400))
+  if days > MakeSpace.Scan.MAX_AGE_DAYS then
+    return nil, "the scan is older than " .. MakeSpace.Scan.MAX_AGE_DAYS .. " days"
+  end
+  return scan, days
+end
+
+--- Let a usable scan stand in for the price tables (`data` is MakeSpace.Data, with the
+-- snapshot's market already selected). When none is usable the data is left as it is, the
+-- snapshot, and any earlier mark of a scan is cleared.
+-- @return boolean true when the scan is in use
+function MakeSpace.Scan.UseOwnPrices(data, db, market, faction, nowSeconds)
+  local scan = MakeSpace.Scan.Usable(db, market, faction, nowSeconds)
+  if not scan then
+    data.AuctionFromScan, data.AuctionScanTime = nil, nil
+    return false
+  end
+  data.AuctionPriceCeiling = scan.Ceiling
+  data.AuctionVariantCeiling = scan.Variant
+  data.AuctionAboveCap = scan.AboveCap
+  data.AuctionMarketMissing = nil
+  data.AuctionFromScan, data.AuctionScanTime = true, scan.time
+  return true
+end
+
+-- ---------------------------------------------------------------------------
+-- When to offer a scan. The offer must not nag: it is for a player with no price
+-- addon and no fresh scan, the first "Later" waits three days, and after that it
+-- comes at most once a day, on a visit to the auction house.
+
+MakeSpace.Scan.PROMPT_FIRST_SNOOZE_DAYS = 3
+local PROMPT_MIN_SECONDS = 20 * 3600
+
+--- Should the offer show now?
+-- @param db table  the account saved variables (the offer's state is kept in db.scanPrompt)
+-- @param ctx table  enabled, ownHouse, knownMarket, covered (a price addon is there),
+--   usable (a fresh scan is in use), running (a scan is running now)
+-- @return boolean, string|nil why not
+function MakeSpace.Scan.ShouldPrompt(db, ctx, nowSeconds)
+  if not ctx.enabled then return false, "switched off in the options" end
+  if not ctx.ownHouse then return false, "not your faction's house" end
+  if ctx.running then return false, "a scan is running" end
+  if not ctx.knownMarket then return false, "the region or ruleset is not known" end
+  if ctx.usable then return false, "a fresh scan is in use" end
+  if ctx.covered then return false, "Auctionator or TradeSkillMaster gives prices" end
+  local state = db and db.scanPrompt or {}
+  if state.snoozeUntil and nowSeconds < state.snoozeUntil then return false, "snoozed" end
+  if state.lastShown and nowSeconds - state.lastShown < PROMPT_MIN_SECONDS then
+    return false, "already asked today"
+  end
+  return true
+end
+
+local function promptState(db)
+  db.scanPrompt = db.scanPrompt or {}
+  return db.scanPrompt
+end
+
+--- The offer was shown.
+function MakeSpace.Scan.PromptShown(db, nowSeconds) promptState(db).lastShown = nowSeconds end
+
+--- "Later", or the offer was closed another way. The first one snoozes for three days.
+function MakeSpace.Scan.PromptLater(db, nowSeconds)
+  local state = promptState(db)
+  if (state.laters or 0) == 0 then
+    state.snoozeUntil = nowSeconds + MakeSpace.Scan.PROMPT_FIRST_SNOOZE_DAYS * 86400
+  end
+  state.laters = (state.laters or 0) + 1
+end
+
+--- A scan was kept: the next time prices are missing starts afresh.
+function MakeSpace.Scan.PromptReset(db) db.scanPrompt = nil end
+
 --- The /makespace status line.
 function MakeSpace.Scan.StatusLine(db, market, faction, nowSeconds)
   local scan = MakeSpace.Scan.Stored(db, market, faction)
@@ -261,7 +393,10 @@ function MakeSpace.Scan.StatusLine(db, market, faction, nowSeconds)
     age = ", " .. days .. (days == 1 and " day" or " days") .. " old"
   end
   local priced = scan.stats and scan.stats.items or 0
-  return "scanned " .. tostring(scan.date) .. age .. ", " .. priced .. " items priced (" .. tostring(market) .. ")"
+  local usable, why = MakeSpace.Scan.Usable(db, market, faction, nowSeconds)
+  local use = usable and ", in use" or (", not used: " .. tostring(why))
+  return "scanned " .. tostring(scan.date) .. age .. ", " .. priced .. " items priced ("
+      .. tostring(market) .. ")" .. use
 end
 
 -- ---------------------------------------------------------------------------
@@ -324,7 +459,8 @@ function MakeSpace.Scan.NewRun(env)
 
   local function startReading(total)
     run.state, run.total, index = "reading", total, 1
-    acc = MakeSpace.Scan.NewAccumulator({ maxCopper = MAX_COPPER, isStackable = env.stackable })
+    acc = MakeSpace.Scan.NewAccumulator({ maxCopper = MAX_COPPER, isStackable = env.stackable,
+                                          lowTrimFactor = LOW_TRIM_FACTOR })
     pending = {}
   end
 
@@ -401,8 +537,7 @@ function MakeSpace.Scan.NewRun(env)
     if resolved == 0 or run.rounds >= MakeSpace.Scan.MAX_LINK_ROUNDS then
       -- Give up: these still count towards the item's price, but not towards any version.
       for j = 1, #pending, 4 do
-        acc:Add(pending[j + 1], pending[j + 2], pending[j + 3], nil)
-        acc.stats.noLink = acc.stats.noLink + 1
+        acc:AddUnlinked(pending[j + 1], pending[j + 2], pending[j + 3])
       end
       pending = {}
       finish()
@@ -564,7 +699,8 @@ function MakeSpace.Scan.Begin(deps)
 end
 
 --- Every frame: advance a running scan, and keep or report the result once.
--- @param deps table  db, market, playerFaction, say(text), time (seconds), date ("YYYY-MM-DD")
+-- @param deps table  db, market, playerFaction, say(text), time (seconds), date ("YYYY-MM-DD"),
+--   stored() called once a scan has been kept (optional)
 function MakeSpace.Scan.Tick(deps)
   local run = session.run
   if not run or session.handled then return end
@@ -574,10 +710,18 @@ function MakeSpace.Scan.Tick(deps)
     MakeSpace.Scan.Store(deps.db, deps.market, deps.playerFaction, run.result,
         { time = deps.time, date = deps.date })
     deps.say("Scan done: " .. run.message .. ".")
+    MakeSpace.Scan.PromptReset(deps.db)
+    if deps.stored then deps.stored() end
   elseif run.state == "failed" then
     session.handled = true
     deps.say("Scan failed: " .. tostring(run.message))
   end
+end
+
+--- How far a running scan is, 0 to 1 (0 when none is running).
+function MakeSpace.Scan.Progress()
+  local run = session.run
+  return run and run:Progress() or 0
 end
 
 --- Is a scan running (so the entry point should call Tick every frame)?
@@ -604,12 +748,13 @@ local function gameKey()
       GetNormalizedRealmName and read(GetNormalizedRealmName),
       GetCurrentRegion and read(GetCurrentRegion))
   local market = MakeSpace.Scan.MarketOf(region, MakeSpace.Scan.RulesetOf(MakeSpace.Scan.GameRules()))
-  return market, UnitFactionGroup and read(UnitFactionGroup, "player")
+  return market, UnitFactionGroup and read(UnitFactionGroup, "player"), region
 end
 
 local function gameDeps()
   local market, faction = gameKey()
   return {
+    stored = MakeSpace.Scan.AfterStore,
     db = MakeSpaceAccountDB or {},
     market = market,
     playerFaction = faction,
@@ -617,6 +762,15 @@ local function gameDeps()
     time = time(),
     date = date("%Y-%m-%d"),
   }
+end
+
+--- Choose the price tables for this player: the snapshot's market, then the own scan
+-- over it when one may be used. Called at login and after a scan.
+-- @return boolean true when the own scan is in use
+function MakeSpace.Scan.SelectPrices()
+  local market, faction, region = gameKey()
+  MakeSpace.Market.Select(region, faction)
+  return MakeSpace.Scan.UseOwnPrices(MakeSpace.Data or {}, MakeSpaceAccountDB, market, faction, time())
 end
 
 --- The market and faction a stored scan is filed under for this player.

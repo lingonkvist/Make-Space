@@ -114,14 +114,15 @@ function MakeSpace.Commands.SetupFacts()
       return priceDate .. (age and (", " .. age .. " days old") or "") .. note
     end },
     { key = "auctionMarket", label = "Auction market", read = function()
+      if MakeSpace.Data.AuctionFromScan then return "your own scan" end
       if MakeSpace.Data.AuctionMarket then return MakeSpace.Data.AuctionMarket end
       if MakeSpace.Data.AuctionMarkets then return "none for your region and faction, so tradable items get no green" end
       return nil
     end },
     { key = "livePrices", label = "Live prices", read = function() return MakeSpace.Live.StatusLine() end },
     { key = "ownScan", label = "Own price scan", read = function()
-      local realm, faction = MakeSpace.Scan.GameKey()
-      local line = MakeSpace.Scan.StatusLine(MakeSpaceAccountDB, realm, faction, (_G.time or os.time)())
+      local market, faction = MakeSpace.Scan.GameKey()
+      local line = MakeSpace.Scan.StatusLine(MakeSpaceAccountDB, market, faction, (_G.time or os.time)())
       local house = MakeSpace.Scan.Session.house
       if house ~= "unknown" or MakeSpace.Scan.Session.ahOpen then
         line = line .. "; auction house open: " .. house

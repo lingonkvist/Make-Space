@@ -132,6 +132,8 @@ end
 local function snapshotAgeDays()
   local date = MakeSpace.Data and MakeSpace.Data.AuctionPricesDate
   local okNow, now = pcall(time)
+  local scanTime = MakeSpace.Data and MakeSpace.Data.AuctionScanTime
+  if okNow and type(scanTime) == "number" then return math.max(0, math.floor((now - scanTime) / 86400)) end
   return okNow and MakeSpace.Curves.SnapshotAgeDays(date, now) or nil
 end
 

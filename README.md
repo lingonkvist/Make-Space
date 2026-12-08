@@ -59,7 +59,7 @@ Anything that could still matter: reagents with a recipe use (apart from the hin
 
 ## Auction prices
 
-Make Space ships auction data for Forever, so it can tell vendor trash from gear worth listing. It never scans the auction house in game.
+Make Space ships auction data for Forever, so it can tell vendor trash from gear worth listing. Prices come from the shipped data, from Auctionator or TradeSkillMaster, or from a scan you run yourself: at your own faction's auction house a small "Scan prices" button under the window reads every listing in about 20 seconds, and the result is used for a week.
 
 - **Per market.** Prices are kept per region and faction; a Horde player on EU is judged by EU Horde listings only. If your market cannot be told, tradable items get no green.
 - **The price used** is the cheap end of each auction house (25th percentile), taken across the houses in your market. Lone high listings are trimmed, and gear with random suffixes (of the Eagle) is priced per version.
@@ -122,7 +122,7 @@ Apart from the price source, which changes whose prices judge an item, a setting
 - **Alt-right-click** an item in your bags: **Default**, **Safe to delete**, **Worth a glance** or **No dot**. Marks are kept account-wide.
 - `/makespace mark green|yellow|none|default [item]`: the same as a command. `[item]` is a shift-clicked link, an ID or a name.
 - `/makespace list`: your marked items.
-- `/makespace scan`: with the auction house of your own faction open, reads every listing and keeps the prices for your region and ruleset. Not used for any dot yet.
+- `/makespace scan`: with the auction house of your own faction open, reads every listing and keeps the prices for your region and ruleset, and uses them in place of the shipped data for seven days. Without Auctionator or TradeSkillMaster and without a recent scan, the auction house offers to scan once a day at most (the first Later waits three days); the options panel can turn the offer off.
 - `/makespace summary`: what the dots add up to, for example `9 green (2g 14s at a vendor), 5 yellow`.
 - `/makespace settings`: opens the options panel (Options > AddOns > Make Space), see Settings below.
 - `/makespace prices auctionator|tsm`: which addon's prices come first. The other fills in when the first has nothing, and the snapshot only when neither has.

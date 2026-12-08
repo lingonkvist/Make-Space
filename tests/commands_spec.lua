@@ -410,7 +410,7 @@ describe("Commands: settings", function()
 
   it("lists every setting with its value, for status and the report", function()
     _G.MakeSpaceAccountDB = { settings = { priceSource = "tsm", showYellow = false } }
-    assert.are.equal("priceSource tsm, cheapIsSafe on, showYellow off, vendorPulse on, makeRoomPlan on, tooltipVerdict on, tooltipUses on",
+    assert.are.equal("priceSource tsm, scanPrompt on, cheapIsSafe on, showYellow off, vendorPulse on, makeRoomPlan on, tooltipVerdict on, tooltipUses on",
       MakeSpace.Commands.SettingsText())
     _G.MakeSpaceAccountDB = nil
   end)
