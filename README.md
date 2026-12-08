@@ -39,7 +39,7 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
 - Recipes you already know that can still be traded: they may sell (`Consider auctioning`, with the price).
 - **Needed later:** recipes more than 25 skill points above you, and reagents more than 50 above you (25 once you have stopped leveling that profession for 6 hours). A profession counts as idle after 12 hours without a skill gain and a new play session. Also a reagent whose next use is far ahead once your skill is past an earlier one. A listed stack that costs next to nothing to buy again (about half the value where a gray stops being plain junk) gets a green instead: `Cheap to rebuy, used from Cooking 145`.
 - **Outleveled reagents:** once the last recipe that uses the item (directly, or through what it is turned into) has turned green. Copper bars stay safe while bronze still needs them. A quest that wants the item does not hold the hint back; the tooltip adds a quest row instead.
-- **Outleveled consumables:** food, drink, potions, elixirs, flasks and stat scrolls that need a level 10 or more below yours (16 from level 55). Food, drink and stat scrolls only when your bags hold a better one you can use. Potions say which to use instead: `Best for you: Major Healing Potion (level 45)`. Items with their own level limit, non-stat elixirs and food with an effect are left alone. A quest you could still take that wants the item is named under the hint.
+- **Outleveled consumables:** food, drink, potions, elixirs, flasks and stat scrolls that need a level 10 or more below yours (16 from level 55). Food, drink and stat scrolls only when your bags hold a better one you can use. Potions say which to use instead: `Best for you: Major Healing Potion (level 45)`. The best potion of its kind you can use gets no hint, however low its level. Items with their own level limit, non-stat elixirs and food with an effect are left alone. A quest you could still take that wants the item is named under the hint.
 - Bandages that heal under 20% of your health (`Heals 9% of your health`), with your best known bandage named when you have one.
 - Mana potions, drinks and Intellect scrolls for classes that cannot use them.
 - Mage scrolls (`Scroll: DOST OREM` and the rest, found by their all-capitals names), with what the auction pays when it is known. A Mage deciphers them with Comprehension.
@@ -48,7 +48,7 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
 - Quest items for the other faction only.
 - Library books, with who to hand them in to.
 - Blood Shards on a Horde character: 4 to Mangletooth for a buff.
-- Items for a quest far below your level (`Outleveled quest`, naming the quest and whether it is in your log), or one you cannot accept for another 10 levels (`Needed later`, `Far Quest, from level 55`). Darkmoon Faire and holiday quest items get that hint at any level, naming the event.
+- Items for a quest far below your level (`Outleveled quest`, naming the quest; nothing for a quest you are on, and a class quest is never called low), or one you cannot accept for another 10 levels (`Needed later`, `Far Quest, from level 55`). Darkmoon Faire and holiday quest items get that hint at any level, naming the event.
 - Anything you mark yellow yourself.
 
 A tradable green loses its dot when the auction pays clearly more than a vendor, and the tooltip says why in one line (`Vendor 5c, auction up to 8s`).

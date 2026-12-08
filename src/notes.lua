@@ -47,7 +47,9 @@ local BEST_FOR = "Best for you: "
 local function bestForYou(better, max)
   local name, suffix = better:match("^(.-)( %(level %d+%))$")
   if not name then return Cut(BEST_FOR .. better, max) end
-  return BEST_FOR .. Cut(name, max - #BEST_FOR - #suffix) .. suffix
+  -- A name that would be cut ("Superior Healing...") keeps its words instead and loses "for you".
+  local lead = (#BEST_FOR + #better <= max) and BEST_FOR or "Best: "
+  return lead .. Cut(name, max - #lead - #suffix) .. suffix
 end
 local MARKED = "Marked by you"
 
@@ -97,11 +99,7 @@ local NOTES = {
   end,
   -- Two lines and no advice: the title says what it is, the detail which quest.
   -- The item may be held for a quest you never took, so nothing says to abandon it.
-  quest_abandon = function(label)
-    local lead = "In your log"
-    return "Quest in your log is far below you", "Outleveled quest",
-        label and Cut(lead .. ": " .. label, MakeSpace.Notes.LINE_MAX) or lead
-  end,
+  -- (A quest you are on has no note: the item is left alone.)
   quest_not_worth = function(label)
     return "Quest is far below you", "Outleveled quest",
         label and Cut(label, MakeSpace.Notes.LINE_MAX) or nil

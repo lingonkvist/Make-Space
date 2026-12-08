@@ -2569,11 +2569,22 @@ describe("Items for a quest far below you", function()
   MakeSpace.Data.QuestInfo[5001] = { 5, "Elwynn Forest", "Wolf Problem" }
   MakeSpace.Data.QuestInfo[5002] = { 28, "Duskwood", "Deep Trouble" }
 
-  it("is yellow and suggests abandoning a quest that is in your log", function()
-    local verdict, reason = MakeSpace.Verdict.Evaluate(questItem(), at(30))
+  it("says nothing about an item for a quest that is in your log", function()
+    assert.is_nil((MakeSpace.Verdict.Evaluate(questItem(), at(30))))
+    local judged = MakeSpace.Verdict.Judge(questItem(), at(30))
+    assert.is_nil(judged.verdict)
+  end)
 
-    assert.are.equal("yellow", verdict)
-    assert.are.equal("Quest in your log is far below you", reason)
+  it("never calls a class quest low, in your log or not", function()
+    MakeSpace.Data.QuestInfo[5003] = { 5, "Orgrimmar", "Warrior Thing", nil, 1 }
+    local item = questItem({ questItemQuestIDs = { 5003 }, openQuestIDs = { 5003 }, onOpenQuest = false })
+    assert.is_nil((MakeSpace.Verdict.Evaluate(item, at(30))))
+    assert.is_false(MakeSpace.Verdict.IsTrivialQuest(5003, 30))
+    -- the same quest without a class is low, as before
+    MakeSpace.Data.QuestInfo[5004] = { 5, "Orgrimmar", "Any Thing" }
+    local plain = questItem({ questItemQuestIDs = { 5004 }, openQuestIDs = { 5004 }, onOpenQuest = false })
+    assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(plain, at(30))))
+    assert.is_true(MakeSpace.Verdict.IsTrivialQuest(5004, 30))
   end)
 
   it("says it is probably not worth taking when the quest is not in your log", function()
@@ -2582,12 +2593,7 @@ describe("Items for a quest far below you", function()
     assert.are.equal("Quest is far below you", reason)
   end)
 
-  it("names the quest on the tooltip without giving advice: in your log, or not", function()
-    local inLog = MakeSpace.Verdict.Judge(questItem(), at(30))
-    assert.are.equal("yellow", inLog.verdict)
-    assert.are.equal("Outleveled quest", inLog.heading.title)
-    assert.are.equal("In your log: [5] Wolf Problem", inLog.heading.detail)
-
+  it("names the quest on the tooltip without giving advice", function()
     local away = MakeSpace.Verdict.Judge(questItem({ onOpenQuest = false }), at(30))
     assert.are.equal("Outleveled quest", away.heading.title)
     assert.are.equal("[5] Wolf Problem", away.heading.detail)
@@ -2920,8 +2926,6 @@ describe("Yellow headings", function()
       { { "outleveled_gear", false, 30, 30, 45 },          "Low level gear (requires 30, you are 45)",     "Outleveled gear",     "Requires level 30, you are 45" },
       { { "outleveled_gear", true, 10, 5, 40 },  "Very low level gear (requires 10, you are 40)", "Outleveled gear",    "Requires level 10, you are 40" },
       { { "outleveled_gear", true, 0, 30, 60 },  "Very low item level (30 for level 60)",      "Outleveled gear",     "Item level 30" },
-      { { "quest_abandon", "[10] Wolf Problem" },   "Quest in your log is far below you", "Outleveled quest", "In your log: [10] Wolf Problem" },
-      { { "quest_abandon" },                "Quest in your log is far below you", "Outleveled quest", "In your log" },
       { { "quest_not_worth", "[10] Wolf Problem" }, "Quest is far below you", "Outleveled quest", "[10] Wolf Problem" },
       { { "quest_not_worth" },              "Quest is far below you", "Outleveled quest", nil },
       { { "gray_worth", "4s 65c" },         "Cheapest gray, sells for 4s 65c",           "Gray worth selling",     "Cheapest gray, sells for 4s 65c" },
@@ -5034,10 +5038,20 @@ describe("Naming the best potion or bandage", function()
     assert.are.equal("Best for you: Healing Potion (level 12)", heading.detail)
   end)
 
-  it("says nothing extra when the potion is already the best you can use", function()
-    local verdict, heading = evaluate(potion(13446, 45), at(70))
+  it("is silent when the potion is the best you can use", function()
+    assert.is_nil((evaluate(potion(13446, 45), at(70))))
+    -- Greater Healing Potion (21) at 34: the Superior needs 35, so this is the best you have
+    assert.is_nil((evaluate(potion(1710, 21), at(34))))
+    -- and speaks again the level the next tier opens
+    local verdict, heading = evaluate(potion(1710, 21), at(35))
     assert.are.equal("yellow", verdict)
-    assert.is_nil(heading.detail)
+    assert.are.equal("Best: Superior Healing Potion (level 35)", heading.detail)
+  end)
+
+  it("is silent for the best mana potion you can use", function()
+    local mana = potion(6149, 31)
+    mana.restoresManaOnly = true
+    assert.is_nil((evaluate(mana, at(40, { playerClass = "MAGE" }))))
   end)
 
   it("says nothing for a potion the tier data does not list", function()

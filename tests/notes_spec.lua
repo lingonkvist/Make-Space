@@ -15,8 +15,6 @@ local YELLOWS = {
   { "outleveled_gear", true, 55, 59, 60 },
   { "outleveled_gear", false, 59, 59, 60 },
   { "outleveled_gear", false, 0, 59, 60 },
-  { "quest_abandon", LONG_QUEST },
-  { "quest_abandon" },
   { "quest_not_worth", LONG_QUEST },
   { "quest_not_worth" },
   { "gray_worth", MONEY },
@@ -110,11 +108,15 @@ describe("Notes: standard", function()
     end
   end)
 
-  it("cuts a long potion name, not the level that follows it", function()
+  it("drops 'for you' before cutting a potion name", function()
     local _, heading = MakeSpace.Notes.Get("low_level_consumable", "potion", 5, 30,
       "Greater Healing Potion (level 21)")
-    assert.is_truthy(heading.detail:find("%(level 21%)$"), heading.detail)
-    assert.is_truthy(heading.detail:find("^Best for you: Greater"), heading.detail)
+    assert.are.equal("Best: Greater Healing Potion (level 21)", heading.detail)
+  end)
+
+  it("cuts a very long potion name, not the level that follows it", function()
+    local _, heading = MakeSpace.Notes.Get("low_level_consumable", "potion", 5, 30,
+      "Superior Greater Healing Potion of Might (level 21)")
     assert.is_truthy(heading.detail:find("%.%.%. %(level 21%)$"), heading.detail)
     assert.is_true(#heading.detail <= MAX, heading.detail)
   end)

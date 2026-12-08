@@ -350,12 +350,14 @@ end
 local QUEST_TRIVIAL_GAP = 10
 
 -- Is this open quest far below the player? A repeatable quest keeps wanting its
--- item at any level (Blood Shards), and a quest with no level data is unknown.
+-- item at any level (Blood Shards), a class quest is never called low (it is worth doing
+-- at any level, and a quest line of it goes on), and a quest with no level data is unknown.
 local function isTrivialQuest(questID, state)
   local repeatable = MakeSpace.Data.RepeatableQuests
   if repeatable and repeatable[questID] then return false end
   local info = MakeSpace.Data.QuestInfo
   local entry = info and info[questID]
+  if entry and entry[QUEST_INFO_CLASSES] then return false end
   local level = entry and entry[QUEST_INFO_LEVEL]
   return level ~= nil and level > 0 and level + QUEST_TRIVIAL_GAP <= (state.level or 1)
 end
@@ -390,13 +392,15 @@ end
 local function evaluateTrivialQuestItem(item, state)
   if not item.questItemQuestIDs or item.allQuestObjectivesCompleted then return nil end
   if isOrdinaryItem(item) then return nil end
+  -- A quest you are on keeps its item without a word: the tooltip already names the quest.
+  if item.onOpenQuest then return nil end
   local open = item.openQuestIDs or item.questItemQuestIDs
   if #open == 0 then return nil end
   for i = 1, #open do
     if not isTrivialQuest(open[i], state) then return nil end
   end
   local label = #open == 1 and questLabel(open[1], nil) or nil
-  local verdict, reason, _, _, heading = yellow(item.onOpenQuest and "quest_abandon" or "quest_not_worth", label)
+  local verdict, reason, _, _, heading = yellow("quest_not_worth", label)
   return verdict, reason, label, nil, heading
 end
 
@@ -1182,18 +1186,20 @@ end
 -- The best potion of the same kind you can use, when it is a step up from this
 -- one: "Major Healing Potion (level 45)". Nothing for a potion the data does
 -- not list, so an unknown potion never gets a guess.
+-- The second answer is true when the potion is listed and none of its line is a step up:
+-- it is the best you can use, so there is nothing to say about it.
 local function betterPotion(item, state)
   local lookup, data = tierLookup()
   local here = lookup.potions[item.id]
-  if not here then return nil end
-  if here.line == "mana" and CLASSES_WITHOUT_MANA[state.playerClass or ""] then return nil end
+  if not here then return nil, false end
+  if here.line == "mana" and CLASSES_WITHOUT_MANA[state.playerClass or ""] then return nil, false end
   local tiers = data.potions[here.line]
   for index = #tiers, here.index + 1, -1 do
     if (state.level or 0) >= tiers[index].level then
-      return tiers[index].name .. " (level " .. tiers[index].level .. ")"
+      return tiers[index].name .. " (level " .. tiers[index].level .. ")", false
     end
   end
-  return nil
+  return nil, true
 end
 
 -- The best bandage you have learned to make, when it beats this one. The scanner
@@ -1305,8 +1311,11 @@ local function evaluateOutleveledConsumable(item, state)
     cutoff = math.min(cutoff, (state.level or 1) - NO_BETTER_GAP)
   end
   if reqLevel > cutoff then return nil end
-  return yellow("low_level_consumable", CONSUMABLE_NOUNS[item.subClassID], reqLevel, state.level or 1,
-    betterPotion(item, state))
+  local better, isBest
+  if item.subClassID == POTION_SUBCLASS then better, isBest = betterPotion(item, state) end
+  -- The best potion of its kind you can use is worth keeping, however low its level.
+  if isBest then return nil end
+  return yellow("low_level_consumable", CONSUMABLE_NOUNS[item.subClassID], reqLevel, state.level or 1, better)
 end
 
 local COMMON_QUALITY = 1
