@@ -192,6 +192,9 @@ local function onPlayerLogin(self)
   -- Equipment sets exist only on some clients; the event is there to refresh which
   -- items they hold.
   pcall(self.RegisterEvent, self, "EQUIPMENT_SETS_CHANGED")
+  -- Walking into or out of a dungeon changes which items still matter.
+  pcall(self.RegisterEvent, self, "PLAYER_ENTERING_WORLD")
+  pcall(self.RegisterEvent, self, "ZONE_CHANGED_NEW_AREA")
   self:RegisterEvent("LOOT_OPENED")
   self:RegisterEvent("LOOT_SLOT_CLEARED")
   self:RegisterEvent("LOOT_CLOSED")
@@ -267,6 +270,8 @@ local EVENT_HANDLERS = {
     invalidateAndRescan(self)
   end,
   PLAYER_EQUIPMENT_CHANGED = invalidateAndRescan,
+  PLAYER_ENTERING_WORLD  = invalidateAndRescan,
+  ZONE_CHANGED_NEW_AREA  = invalidateAndRescan,
   EQUIPMENT_SETS_CHANGED = function(self)
     MakeSpace.Scanner.ForgetEquipmentSets()
     invalidateAndRescan(self)

@@ -40,6 +40,15 @@ function MakeSpace.Notes.Cut(text, max)
   return (text:sub(1, max - 3):gsub("%s+$", "")) .. "..."
 end
 local Cut = MakeSpace.Notes.Cut
+
+--- "Best for you: Greater Healing Potion (level 21)" fitted to a line. A long name is
+-- cut, never the level after it, since the level is what tells you if you can use it.
+local BEST_FOR = "Best for you: "
+local function bestForYou(better, max)
+  local name, suffix = better:match("^(.-)( %(level %d+%))$")
+  if not name then return Cut(BEST_FOR .. better, max) end
+  return BEST_FOR .. Cut(name, max - #BEST_FOR - #suffix) .. suffix
+end
 local MARKED = "Marked by you"
 
 -- Hints whose whole point is "you cannot use this, so it may sell". When the
@@ -150,6 +159,14 @@ local NOTES = {
   open_it = function()
     return "Open it, the contents may stack", "Open it", "Contents may stack"
   end,
+  mage_scroll = function(isMage)
+    -- A Mage reads it with Comprehension. Anyone else can only sell it, and the price line
+    -- that follows says what it fetches.
+    if isMage then
+      return "Mages decipher it, the auction may pay", "Mage scroll", "Decipher it with Comprehension"
+    end
+    return "Only Mages can decipher it, the auction may pay", "Mage scroll", "Only Mages can read it"
+  end,
   no_mana = function(who)
     -- The item's own name says "Mana", so the heading only has to say it is no use to you.
     return who .. " have no mana", "Useless to " .. who, nil
@@ -161,7 +178,7 @@ local NOTES = {
     -- The detail is only the better one to use, when there is one: the item's own
     -- tooltip says its level and you know yours.
     return "Outleveled " .. noun .. " (level " .. level .. ", you are " .. you .. ")",
-        "Outleveled " .. noun, better and Cut("Best for you: " .. better, MakeSpace.Notes.LINE_MAX) or nil
+        "Outleveled " .. noun, better and bestForYou(better, MakeSpace.Notes.LINE_MAX) or nil
   end,
   weak_bandage = function(percent, better)
     local heals = "Heals " .. percent .. "% of your health"
@@ -248,6 +265,10 @@ local GREEN_NOTES = {
   end,
   worse_than_equipped = function()
     return "Worse than your equipped gear"
+  end,
+  dungeon_item = function(where)
+    local prefix = "Drops again in "
+    return prefix .. Cut(where, MakeSpace.Notes.LINE_MAX - #prefix)
   end,
   class_cannot = function(who, what, level)
     -- what is "wear plate" or "use axes"; level is when they can start, if ever.

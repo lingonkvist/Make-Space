@@ -19,9 +19,10 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
 - Quest items whose quests are all done, unless the item has a Use effect (those stay quiet).
 - Vendor-sold reagents for professions you do not have, and class reagents for other classes.
 - Bound gear 20 or more levels below you (rare and better stay yellow). Gear with a Use effect, proc or special Equip effect is left alone, and so is any trinket.
-- White armor your class cannot wear (yet), or that you have outgrown because you wear green or better in that slot.
-- White weapons your class can never learn, and ammo for a class with no matching ranged weapon. Follows Forever's own skill data (rogues use axes there).
-- The cheapest gray. Deleting it lights the next. At a vendor, every gray that sells lights green (its price in the tooltip).
+- White armor your class cannot wear (yet), or that has no more armor than what you wear in that slot, whatever its quality.
+- White weapons your class can never learn, or that hit for less than the weapon in the same hand (a rogue keeps daggers; a one-hander that beats your off hand is left alone). Ammo for a class with no matching ranged weapon. Follows Forever's own skill data (rogues use axes there).
+- Omokk's Head once you are outside Blackrock Spire. It drops again on the next run, so only the slot is at stake.
+- The cheapest gray. Deleting it lights the next. At a vendor, every gray that sells lights green (its price in the tooltip). Gray gear in a slot you wear nothing in gets no dot before level 10, and an item with a Use effect never does.
 - Trade goods that no recipe or quest uses.
 - Recipes you already know, when they are soulbound (nothing can use or sell them).
 - Lore books with no use: the Tale of I'lalai books. The Crystal Pylon User's Manual is tied to its quest, "Making Sense of It", and goes green with it. A quest that still asks for one keeps it safe.
@@ -41,6 +42,7 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
 - **Outleveled consumables:** food, drink, potions, elixirs, flasks and stat scrolls that need a level 10 or more below yours (16 from level 55). Food, drink and stat scrolls only when your bags hold a better one you can use. Potions say which to use instead: `Best for you: Major Healing Potion (level 45)`. Items with their own level limit, non-stat elixirs and food with an effect are left alone. A quest you could still take that wants the item is named under the hint.
 - Bandages that heal under 20% of your health (`Heals 9% of your health`), with your best known bandage named when you have one.
 - Mana potions, drinks and Intellect scrolls for classes that cannot use them.
+- Mage scrolls (`Scroll: DOST OREM` and the rest), with what the auction pays when it is known. A Mage deciphers them with Comprehension.
 - Dropped crafting materials that none of your professions use (once both primary slots are taken; not for Cooking, First Aid or Fishing materials).
 - Quest starters whose quest you finished, when something may still want them later: `Later quests may want it`. Items a quest only hands out are green as before.
 - Quest items for the other faction only.
@@ -53,7 +55,7 @@ A tradable green loses its dot when the auction pays clearly more than a vendor,
 
 ### Never a dot
 
-Anything that could still matter: reagents with a recipe use (apart from the hints above), items a quest needs or starts, profession tools, the Hearthstone, soul shards, containers, gems and keys, and ammo your class can use. Gear in an equipment set never gets a green. Consumables get a dot only in the yellow cases above. Items you marked "No dot" never do.
+Anything that could still matter: reagents with a recipe use (apart from the hints above), items you can use that are not gear (a figurine that summons a companion), items a quest needs or starts, profession tools, the Hearthstone, soul shards, containers, gems and keys, and ammo your class can use. Gear in an equipment set never gets a green. Consumables get a dot only in the yellow cases above. Items you marked "No dot" never do.
 
 ## Auction prices
 

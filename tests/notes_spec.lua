@@ -31,6 +31,8 @@ local YELLOWS = {
   { "outleveled_reagent", "Leatherworking", 300, false },
   { "auction_it", PRICE, false },
   { "open_it" },
+  { "mage_scroll", true },
+  { "mage_scroll", false },
   { "no_mana", "Warriors" },
   { "no_use_stat", "Warriors", "Intellect" },
   { "low_level_consumable", "potion", 60, 60, LONG_ITEM },
@@ -54,6 +56,8 @@ local GREENS = {
   { "vendor_reagent", { "Leatherworking", "Blacksmithing", "Engineering" } },
   { "no_known_use" },
   { "worse_than_equipped" },
+  { "dungeon_item", "Lower Blackrock Spire" },
+  { "dungeon_item", "Upper Blackrock Spire, the Chamber of Battle" },
   { "class_cannot", "Warriors", "wear cloth", 60 },
   { "vendor_beats_auction", MONEY, MONEY, false },
   { "vendor_gray", MONEY },
@@ -104,6 +108,21 @@ describe("Notes: standard", function()
         assert.is_nil(heading.detail:lower():find("need", 1, true), heading.detail)
       end
     end
+  end)
+
+  it("cuts a long potion name, not the level that follows it", function()
+    local _, heading = MakeSpace.Notes.Get("low_level_consumable", "potion", 5, 30,
+      "Greater Healing Potion (level 21)")
+    assert.is_truthy(heading.detail:find("%(level 21%)$"), heading.detail)
+    assert.is_truthy(heading.detail:find("^Best for you: Greater"), heading.detail)
+    assert.is_truthy(heading.detail:find("%.%.%. %(level 21%)$"), heading.detail)
+    assert.is_true(#heading.detail <= MAX, heading.detail)
+  end)
+
+  it("leaves a potion name that fits alone", function()
+    local _, heading = MakeSpace.Notes.Get("low_level_consumable", "potion", 5, 30,
+      "Major Healing Potion (level 45)")
+    assert.are.equal("Best for you: Major Healing Potion (level 45)", heading.detail)
   end)
 
   it("cuts a name at the width, trims the space, and leaves a short one alone", function()

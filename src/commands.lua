@@ -439,8 +439,8 @@ local COMMAND_HANDLERS = {
       print("  bandage heal, read from the tooltip: " .. tostring(item.healAmount or "not found")
         .. ", your max health: " .. tostring(explained.state and explained.state.maxHealth or "unknown"))
     end
-    if item.isEquippable and explained.fromBag then
-      -- Gear with a Use or on-hit effect is kept for what it does; show what the
+    if (item.isEquippable or item.hasEffect ~= nil) and explained.fromBag then
+      -- Gear, or anything else you can use, with a Use or on-hit effect is kept for what it does; show what the
       -- scanner saw, and what the game itself says, when it found none.
       print("  effect, read from the tooltip: " .. (item.hasEffect and "found" or "none found"))
       local getSpell = (_G.C_Item and _G.C_Item.GetItemSpell) or _G.GetItemSpell
@@ -453,6 +453,14 @@ local COMMAND_HANDLERS = {
         for _, text in ipairs(MakeSpace.Scanner.TooltipTextOf(item.id) or {}) do
           print("    tooltip: " .. text)
         end
+      end
+    end
+    if item.isEquippable and item.quality == 1 and explained.fromBag then
+      print("  armor, read from the tooltip: " .. tostring(item.armor or "not found")
+        .. ", damage per second: " .. tostring(item.dps or "not found"))
+      for _, worn in ipairs(item.equippedInSlots or {}) do
+        print("    worn in slot " .. tostring(worn.inventorySlot or "?") .. ": quality " .. tostring(worn.quality)
+          .. ", armor " .. tostring(worn.armor or "unknown") .. ", damage per second " .. tostring(worn.dps or "unknown"))
       end
     end
     if item.classID == 9 and explained.fromBag then

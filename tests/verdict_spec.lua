@@ -1160,6 +1160,220 @@ describe("Outgeared white armor", function()
   end)
 end)
 
+describe("White gear against what you wear, by its numbers", function()
+  local state = { level = 30, playerClass = "WARRIOR", professionNames = {}, professionSkillLines = {} }
+  local function evaluate(item) return (MakeSpace.Verdict.Evaluate(item, state)) end
+
+  local function armor(overrides)
+    local item = { id = 1101, quality = 1, isEquippable = true, classID = 4, subClassID = 2,
+      itemLevel = 12, isBound = false, armor = 20,
+      equippedInSlots = { { quality = 0, itemLevel = 5, armor = 30 } } }
+    for key, value in pairs(overrides or {}) do item[key] = value end
+    return item
+  end
+
+  local function sword(overrides)
+    local item = { id = 1201, quality = 1, isEquippable = true, classID = 2, subClassID = 7,
+      equipSlot = "INVTYPE_WEAPON", itemLevel = 12, isBound = false, dps = 8.2,
+      equippedInSlots = { { quality = 1, itemLevel = 12, dps = 10.5, subClassID = 0, equipSlot = "INVTYPE_WEAPON" } },
+      offHand = { quality = 2, itemLevel = 12 } }
+    for key, value in pairs(overrides or {}) do item[key] = value end
+    return item
+  end
+
+  it("armor: green when what you wear has the same or more armor, even if it is gray", function()
+    assert.are.equal("green", evaluate(armor()))
+    assert.are.equal("green", evaluate(armor({ equippedInSlots = { { quality = 1, itemLevel = 5, armor = 20 } } })))
+  end)
+
+  it("armor: silent when the white one has more armor, or either amount is unknown", function()
+    assert.is_nil(evaluate(armor({ armor = 40 })))
+    assert.is_nil(evaluate(armor({ armor = false })))
+    assert.is_nil(evaluate(armor({ equippedInSlots = { { quality = 0, itemLevel = 5 } } })))
+  end)
+
+  it("armor: silent for an empty slot, and needs every slot to be as good", function()
+    assert.is_nil(evaluate(armor({ equippedInSlots = { { quality = 0, itemLevel = 0 } } })))
+    assert.is_nil(evaluate(armor({ equippedInSlots = { { quality = 0, itemLevel = 5, armor = 30 },
+                                                       { quality = 0, itemLevel = 5, armor = 10 } } })))
+  end)
+
+  it("armor: gear you cannot wear yet is not outgrown", function()
+    assert.is_nil(evaluate(armor({ reqLevel = 35 })))
+  end)
+
+  it("armor: a ring, neck or item with an effect is not compared", function()
+    assert.is_nil(evaluate(armor({ subClassID = 0 })))
+    assert.is_nil(evaluate(armor({ hasEffect = true })))
+  end)
+
+  it("weapon: green when it has less damage per second than the weapon in the same hand", function()
+    local verdict, reason = MakeSpace.Verdict.Evaluate(sword(), state)
+    assert.are.equal("green", verdict)
+    assert.are.equal("Worse than your equipped gear", reason)
+  end)
+
+  it("weapon: silent when it hits harder or the numbers are unknown", function()
+    assert.is_nil(evaluate(sword({ dps = 12 })))
+    assert.is_nil(evaluate(sword({ dps = 10.5 })))
+    assert.is_nil(evaluate(sword({ dps = false })))
+    assert.is_nil(evaluate(sword({ equippedInSlots = { { quality = 1, itemLevel = 12 } } })))
+  end)
+
+  it("weapon: a two-hander is only compared with a two-hander", function()
+    local twoHander = sword({ equipSlot = "INVTYPE_2HWEAPON" })
+    assert.is_nil(evaluate(twoHander))
+    twoHander.equippedInSlots[1].equipSlot = "INVTYPE_2HWEAPON"
+    assert.are.equal("green", evaluate(twoHander))
+    -- and a one-hander against a worn two-hander says nothing either
+    local oneHander = sword()
+    oneHander.equippedInSlots[1].equipSlot = "INVTYPE_2HWEAPON"
+    assert.is_nil(evaluate(oneHander))
+  end)
+
+  it("weapon: a one-hander that beats your off-hand weapon may be the off-hand", function()
+    local better = sword({ offHand = { quality = 1, itemLevel = 5, dps = 6 } })
+    assert.is_nil(evaluate(better))
+    local worse = sword({ offHand = { quality = 1, itemLevel = 5, dps = 9 } })
+    assert.are.equal("green", evaluate(worse))
+  end)
+
+  it("weapon: an empty off hand keeps a one-hander when the class can dual wield", function()
+    assert.is_nil(evaluate(sword({ offHand = { quality = 0, itemLevel = 0 } })))
+    local priest = { level = 30, playerClass = "PRIEST", professionNames = {}, professionSkillLines = {} }
+    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(sword({ offHand = { quality = 0, itemLevel = 0 } }), priest)))
+    assert.is_nil(evaluate(sword({ offHand = false })))
+  end)
+
+  it("weapon: a rogue keeps a dagger, which the class abilities need", function()
+    local rogue = { level = 30, playerClass = "ROGUE", professionNames = {}, professionSkillLines = {} }
+    local dagger = sword({ subClassID = 15, offHand = { quality = 2, itemLevel = 12 } })
+    assert.is_nil((MakeSpace.Verdict.Evaluate(dagger, rogue)))
+    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(sword({ offHand = { quality = 2, itemLevel = 12 } }), rogue)))
+  end)
+
+  it("weapon: gear you cannot use yet, and weapons with an effect, are left alone", function()
+    assert.is_nil(evaluate(sword({ reqLevel = 35 })))
+    assert.is_nil(evaluate(sword({ hasEffect = true })))
+  end)
+
+  it("weapon: ranged weapons are not compared, since the kinds do not replace each other", function()
+    for _, slot in ipairs({ "INVTYPE_RANGED", "INVTYPE_RANGEDRIGHT", "INVTYPE_THROWN" }) do
+      local bow = sword({ equipSlot = slot })
+      bow.equippedInSlots[1].equipSlot = slot
+      assert.is_nil(evaluate(bow))
+    end
+  end)
+
+  it("weapon: only white ones", function()
+    assert.is_nil(evaluate(sword({ quality = 2 })))
+  end)
+end)
+
+describe("Dungeon items that drop again", function()
+  local HEAD = 12534
+  local function head(overrides)
+    local item = { id = HEAD, classID = 12, quality = 1, count = 1, sellPrice = 0,
+      questItemQuestIDs = { 4867 }, allQuestObjectivesCompleted = false }
+    for k, v in pairs(overrides or {}) do item[k] = v end
+    return item
+  end
+  local function stateIn(instanceID)
+    return { level = 55, playerClass = "WARRIOR", instanceID = instanceID,
+      professionNames = {}, professionSkillLines = {} }
+  end
+  local function withData(fn)
+    local saved = MakeSpace.Data.DungeonItems
+    MakeSpace.Data.DungeonItems = { [HEAD] = { instance = 229, where = "Lower Blackrock Spire" } }
+    fn()
+    MakeSpace.Data.DungeonItems = saved
+  end
+
+  it("is green anywhere but in its dungeon, whatever quest still lists it", function()
+    withData(function()
+      local verdict, reason, _, _, rule = MakeSpace.Verdict.Evaluate(head(), stateIn(0))
+      assert.are.equal("green", verdict)
+      assert.are.equal("dungeon_item", rule)
+      assert.are.equal("Drops again in Lower Blackrock Spire", reason)
+      assert.are.equal("green", (MakeSpace.Verdict.Evaluate(head(), stateIn(36))))
+    end)
+  end)
+
+  it("says nothing inside its dungeon, where it is still needed", function()
+    withData(function()
+      assert.is_nil((MakeSpace.Verdict.Evaluate(head(), stateIn(229))))
+    end)
+  end)
+
+  it("says nothing when the game did not say where you are", function()
+    withData(function()
+      assert.is_nil((MakeSpace.Verdict.Evaluate(head(), stateIn(nil))))
+    end)
+  end)
+
+  it("leaves an item that is not on the list alone", function()
+    withData(function()
+      assert.is_nil((MakeSpace.Verdict.Evaluate(head({ id = 99999 }), stateIn(0))))
+    end)
+  end)
+
+  it("still obeys a Keep mark", function()
+    withData(function()
+      assert.is_nil((MakeSpace.Verdict.Evaluate(head({ isKept = true }), stateIn(0))))
+    end)
+  end)
+end)
+
+describe("Mage scrolls", function()
+  local SCROLL = 281015
+  local function scroll(overrides)
+    local item = { id = SCROLL, classID = 0, subClassID = 4, quality = 1, count = 1, sellPrice = 15 }
+    for k, v in pairs(overrides or {}) do item[k] = v end
+    return item
+  end
+  local function stateFor(class)
+    return { level = 30, playerClass = class, professionNames = {}, professionSkillLines = {} }
+  end
+  local function withScrolls(fn)
+    local saved = MakeSpace.Data.MageScrolls
+    MakeSpace.Data.MageScrolls = { [SCROLL] = "Scroll: DOST OREM" }
+    fn()
+    MakeSpace.Data.MageScrolls = saved
+  end
+
+  it("is a yellow hint for a class that cannot read it, saying who uses it", function()
+    withScrolls(function()
+      local verdict, reason, _, _, rule, heading = MakeSpace.Verdict.Evaluate(scroll(), stateFor("WARRIOR"))
+      assert.are.equal("yellow", verdict)
+      assert.are.equal("mage_scroll", rule)
+      assert.are.equal("Mage scroll", heading.title)
+      assert.is_truthy(reason:find("Mages", 1, true))
+    end)
+  end)
+
+  it("is a yellow hint for a Mage too, who can decipher it", function()
+    withScrolls(function()
+      local verdict, _, _, _, rule, heading = MakeSpace.Verdict.Evaluate(scroll(), stateFor("MAGE"))
+      assert.are.equal("yellow", verdict)
+      assert.are.equal("mage_scroll", rule)
+      assert.is_truthy(heading.detail:find("Comprehension", 1, true))
+    end)
+  end)
+
+  it("is never a green, however little it is worth", function()
+    withScrolls(function()
+      local verdict = MakeSpace.Verdict.Evaluate(scroll({ sellPrice = 0 }), stateFor("WARRIOR"))
+      assert.are.equal("yellow", verdict)
+    end)
+  end)
+
+  it("leaves other scrolls and consumables alone", function()
+    withScrolls(function()
+      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1 }), stateFor("WARRIOR"))))
+    end)
+  end)
+end)
+
 describe("Verdict.FormatMoney", function()
   it("writes gold, silver and copper, leaving out zero parts", function()
     assert.are.equal("1g 20s 5c", MakeSpace.Verdict.FormatMoney(12005))
@@ -1189,6 +1403,34 @@ describe("Gray items by vendor value", function()
 
     assert.are.equal("green", verdict)
     assert.are.equal("Cheapest gray, sells for 10c", reason)
+  end)
+
+  it("gray gear for an empty slot gets no green before level 10: it is better than nothing", function()
+    local gear = gray({ isEquippable = true, classID = 4, subClassID = 1,
+      equippedInSlots = { { quality = 0, itemLevel = 0 } } })
+    assert.is_nil((MakeSpace.Verdict.Evaluate(gear, stateAtLevel(5))))
+    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(gear, stateAtLevel(10))))
+  end)
+
+  it("gray gear for a slot you wear something in stays green before level 10", function()
+    local gear = gray({ isEquippable = true, classID = 4, subClassID = 1,
+      equippedInSlots = { { quality = 1, itemLevel = 5 } } })
+    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(gear, stateAtLevel(5))))
+  end)
+
+  it("gray gear with an unknown slot state is judged as before", function()
+    local gear = gray({ isEquippable = true, classID = 4, subClassID = 1 })
+    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(gear, stateAtLevel(5))))
+  end)
+
+  it("a gray with a Use effect gets no green: it may still do something", function()
+    local verdict = MakeSpace.Verdict.Evaluate(gray({ hasEffect = true }), stateAtLevel(30))
+    assert.is_nil(verdict)
+  end)
+
+  it("a gray with a Use effect and no vendor value gets no green either", function()
+    local verdict = MakeSpace.Verdict.Evaluate(gray({ hasEffect = true, sellPrice = 0 }), stateAtLevel(30))
+    assert.is_nil(verdict)
   end)
 
   it("grays with no vendor value are green", function()
@@ -2831,9 +3073,10 @@ describe("Auction price per version of an item", function()
     local verdict, reason = MakeSpace.Verdict.Evaluate(unlisted, state)
     assert.are.equal("green", verdict)
     assert.are.equal("Vendor 7s 25c, auction up to 9s", reason)
-    -- one dear version among the listed ones keeps the green away
+    -- one dear version among the listed ones keeps the green away, and says nothing: the
+    -- price is another version's, so "auction up to 27s" would be about the wrong item
     MakeSpace.Data.AuctionVariantCeiling = { [777010] = { ["12744"] = 800, ["12745"] = 700, ["12746"] = 27000 } }
-    assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(unlisted, state)))
+    assert.is_nil((MakeSpace.Verdict.Evaluate(unlisted, state)))
     -- two listed versions are too few to stand in for the rest
     MakeSpace.Data.AuctionVariantCeiling = { [777010] = { ["12744"] = 800, ["12745"] = 700 } }
     assert.is_nil((MakeSpace.Verdict.Evaluate(unlisted, state)))

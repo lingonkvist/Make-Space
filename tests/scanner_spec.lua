@@ -34,6 +34,7 @@ local ITEMS = {
   [1203] = { "Honey Bread", 1, 1, 35, 20, "", 20, 0, 5 },    -- food, level 35, worth more than 1200
   [1003] = { "Spent Token", 1, 1, 0, 1, "", 5, 12, 0 },   -- quest item, 5c
   [1004] = { "Gray Totem", 0, 1, 0, 1, "", 5, 15, 0 },    -- gray, 5c
+  [1005] = { "Glowing Figurine", 0, 1, 0, 1, "", 5, 15, 0 }, -- gray, 5c, may have a Use effect
   [1001] = { "Strange Mineral", 1, 1, 0, 20, "", 0, 7, 7 }, -- white, no vendor price
   [1002] = { "Broken Fang", 0, 1, 0, 1, "", 0, 15, 0 },     -- gray, no vendor price
   [1000] = { "Odd Scroll", 1, 1, 0, 1, "", 0, 12, 0 }, -- a quest item: no vendor price
@@ -43,6 +44,12 @@ local ITEMS = {
   [902] = { "Worn Blue Chest", 3, 40, 30, 1, "INVTYPE_CHEST", 900, 4, 1 },
   [905] = { "Recipe: Test Elixir", 1, 10, 5, 1, "", 100, 9, 6 }, -- an Alchemy recipe
   [904] = { "Test Satchel", 2, 33, 1, 1, "INVTYPE_CLOAK", 20, 4, 1 }, -- low item level, Use effect
+  [1300] = { "White Tunic", 1, 12, 1, 1, "INVTYPE_CHEST", 30, 4, 2 },    -- white leather chest
+  [1301] = { "Gray Tunic", 0, 5, 1, 1, "INVTYPE_CHEST", 4, 4, 2 },       -- gray leather chest
+  [12534] = { "Omokk's Head", 1, 1, 0, 1, "", 0, 12, 0 },                -- quest class, drops again each run
+  [1400] = { "White Sword", 1, 12, 1, 1, "INVTYPE_WEAPON", 30, 2, 7 },   -- white one-hand sword
+  [1401] = { "Worn Mace", 1, 12, 1, 1, "INVTYPE_WEAPON", 30, 2, 4 },     -- worn one-hand mace
+  [1402] = { "Worn Club", 1, 12, 1, 1, "INVTYPE_WEAPON", 30, 2, 4 },     -- worn off-hand mace
 }
 local bags, freeByBag, loot
 
@@ -53,6 +60,10 @@ local function setUp(layout, free, lootWindow)
   _G.UnitRace = function() return "Human" end
   _G.UnitLevel = function() return 20 end
   _G.UnitFactionGroup = function() return "Alliance" end
+  -- No tooltip unless the test builds one after this: stubs left by an earlier test
+  -- must not decide what a later one reads.
+  _G.CreateFrame, _G.UIParent, _G.C_Item = nil, nil, nil
+  _G.RETRIEVING_ITEM_INFO, _G.MakeSpaceSkillTipTextLeft1, _G.MakeSpaceSkillTipTextLeft2 = nil, nil, nil
   _G.GetProfessions = nil
   _G.GetNumSkillLines = function() return 1 end
   _G.GetSkillLineInfo = function() return "Professions", true, true end
@@ -365,6 +376,168 @@ describe("Scanner: a Use effect that shows up late", function()
   end)
 end)
 
+describe("Scanner: a gray you can use", function()
+  local line, spell
+  local function scan(loading)
+    setUp({ [0] = { { id = 1005 } } }, { [0] = 0 })
+    _G.UIParent = {}
+    _G.RETRIEVING_ITEM_INFO, _G.MakeSpaceSkillTipTextLeft1 = nil, nil
+    if loading then
+      _G.RETRIEVING_ITEM_INFO = "Retrieving item information"
+      _G.MakeSpaceSkillTipTextLeft1 = { GetText = function() return _G.RETRIEVING_ITEM_INFO end }
+    end
+    _G.MakeSpaceSkillTipTextLeft2 = { GetText = function() return line end }
+    _G.CreateFrame = function()
+      return { SetOwner = function() end, ClearLines = function() end,
+               SetBagItem = function() end, NumLines = function() return 2 end }
+    end
+    _G.C_Item = { GetItemSpell = function() return spell end }
+    MakeSpace.Scanner.ClearTooltipCache()
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    local result = MakeSpace.Scanner.GetResult(0, 1)
+    _G.RETRIEVING_ITEM_INFO, _G.MakeSpaceSkillTipTextLeft1, _G.C_Item = nil, nil, nil
+    return result
+  end
+
+  it("gets no green when the tooltip has a Use line", function()
+    line, spell = "Use: Summons a cat for 30 sec. (10 Min Cooldown)", nil
+    assert.is_nil(scan().verdict)
+  end)
+
+  it("gets no green when the game says the item has a spell, whatever the tooltip says", function()
+    line, spell = "Summons a cat.", "Summon Cat"
+    assert.is_nil(scan().verdict)
+  end)
+
+  it("is green when the tooltip has no Use line and the item has no spell", function()
+    line, spell = "A cheap figurine.", nil
+    assert.are.equal("green", scan().verdict)
+  end)
+
+  it("gets no green while the tooltip is still loading", function()
+    line, spell = "A cheap figurine.", nil
+    assert.is_nil(scan(true).verdict)
+  end)
+end)
+
+describe("Scanner: white gear against what you wear", function()
+  local bagLines, wornLines
+  local function scan(bagId, wornSlots, class)
+    setUp({ [0] = { { id = bagId } } }, { [0] = 0 })
+    _G.UnitClass = function() return class or "Warrior", (class or "Warrior"):upper() end
+    _G.UnitLevel = function() return 30 end
+    _G.UIParent = {}
+    local plain = _G.C_Container.GetContainerItemInfo
+    _G.C_Container.GetContainerItemInfo = function(bag, slot)
+      local info = plain(bag, slot)
+      if info then info.hyperlink = "|Hitem:" .. info.itemID .. "::::::::30:::::::::|h[x]|h" end
+      return info
+    end
+    _G.GetInventoryItemLink = function(_, slot)
+      local id = wornSlots[slot]
+      return id and ("|Hitem:" .. id .. "::::::::30:::::::::|h[x]|h") or nil
+    end
+    local current = {}
+    for line = 1, 6 do
+      _G["MakeSpaceSkillTipTextLeft" .. line] = { GetText = function() return current[line] end }
+    end
+    _G.CreateFrame = function()
+      return { SetOwner = function() end, ClearLines = function() end,
+               SetBagItem = function() current = bagLines end,
+               SetInventoryItem = function(_, _, slot) current = wornLines[slot] or {} end,
+               NumLines = function() return #current end }
+    end
+    MakeSpace.Scanner.ClearTooltipCache()
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    return MakeSpace.Scanner.GetResult(0, 1)
+  end
+
+  it("calls white armor worse than a gray you wear that has more armor", function()
+    bagLines = { "White Tunic", "20 Armor" }
+    wornLines = { [5] = { "Gray Tunic", "30 Armor" } }
+    local result = scan(1300, { [5] = 1301 })
+    assert.are.equal("green", result.verdict)
+    assert.are.equal("Worse than your equipped gear", result.reason)
+  end)
+
+  it("says nothing when the white armor has more armor than what you wear", function()
+    bagLines = { "White Tunic", "40 Armor" }
+    wornLines = { [5] = { "Gray Tunic", "30 Armor" } }
+    assert.is_nil(scan(1300, { [5] = 1301 }).verdict)
+  end)
+
+  it("says nothing when the armor amounts cannot be read", function()
+    bagLines = { "White Tunic", "Soulbound" }
+    wornLines = { [5] = { "Gray Tunic", "30 Armor" } }
+    assert.is_nil(scan(1300, { [5] = 1301 }).verdict)
+  end)
+
+  it("calls a white weapon worse than the one in your main hand, and keeps one that hits harder", function()
+    bagLines = { "White Sword", "One-Hand", "(8.2 damage per second)" }
+    wornLines = { [16] = { "Worn Mace", "One-Hand", "(10.5 damage per second)" },
+                  [17] = { "Worn Club", "One-Hand", "(9.1 damage per second)" } }
+    assert.are.equal("green", scan(1400, { [16] = 1401, [17] = 1402 }).verdict)
+    bagLines = { "White Sword", "One-Hand", "(12.4 damage per second)" }
+    assert.is_nil(scan(1400, { [16] = 1401, [17] = 1402 }).verdict)
+  end)
+
+  it("keeps a one-hander that beats the weapon in your off hand", function()
+    bagLines = { "White Sword", "One-Hand", "(8.2 damage per second)" }
+    wornLines = { [16] = { "Worn Mace", "One-Hand", "(10.5 damage per second)" },
+                  [17] = { "Worn Club", "One-Hand", "(6.0 damage per second)" } }
+    assert.is_nil(scan(1400, { [16] = 1401, [17] = 1402 }).verdict)
+  end)
+
+  it("lets a class that cannot dual wield have an empty off hand", function()
+    bagLines = { "White Sword", "One-Hand", "(8.2 damage per second)" }
+    wornLines = { [16] = { "Worn Mace", "One-Hand", "(10.5 damage per second)" } }
+    assert.are.equal("green", scan(1400, { [16] = 1401 }, "Priest").verdict)
+    assert.is_nil(scan(1400, { [16] = 1401 }, "Warrior").verdict)
+  end)
+end)
+
+describe("Scanner: an item that only matters inside its dungeon", function()
+  local function scanIn(instanceID)
+    setUp({ [0] = { { id = 12534 } } }, { [0] = 0 })
+    MakeSpace.Data.DungeonItems = { [12534] = { instance = 229, where = "Lower Blackrock Spire" } }
+    _G.GetInstanceInfo = function() return "Name", "party", 1, "Normal", 5, 0, false, instanceID end
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    local result = MakeSpace.Scanner.GetResult(0, 1)
+    MakeSpace.Data.DungeonItems = nil
+    _G.GetInstanceInfo = nil
+    return result
+  end
+
+  it("is green out in the world", function()
+    local result = scanIn(0)
+    assert.are.equal("green", result.verdict)
+    assert.are.equal("dungeon_item", result.rule)
+  end)
+
+  it("says nothing inside the dungeon", function()
+    assert.is_nil(scanIn(229).verdict)
+  end)
+
+  it("is judged again when you walk in or out, not kept from the last place", function()
+    assert.are.equal("green", scanIn(0).verdict)
+    assert.is_nil(scanIn(229).verdict)
+    assert.are.equal("green", scanIn(0).verdict)
+  end)
+
+  it("says nothing when the game has no instance call", function()
+    setUp({ [0] = { { id = 12534 } } }, { [0] = 0 })
+    MakeSpace.Data.DungeonItems = { [12534] = { instance = 229, where = "Lower Blackrock Spire" } }
+    MakeSpace.Scanner.ClearCache()
+    MakeSpace.Scanner.ScanAll()
+    local result = MakeSpace.Scanner.GetResult(0, 1)
+    MakeSpace.Data.DungeonItems = nil
+    assert.is_nil(result.verdict)
+  end)
+end)
+
 describe("Scanner: a drink whose effect line shows up late", function()
   local clock, line
   local function scan()
@@ -496,8 +669,8 @@ describe("Scanner: a finished quest item that you can use", function()
     line = "Handed in at the inn."
     local result
     -- the client has not filled the tooltip in yet: its first line is the placeholder
-    _G.RETRIEVING_ITEM_INFO = "Retrieving item information"
     setUp({ [0] = { { id = 1003, bound = true } } }, { [0] = 0 })
+    _G.RETRIEVING_ITEM_INFO = "Retrieving item information"
     _G.C_QuestLog.IsQuestFlaggedCompleted = function() return true end
     MakeSpace.Data.QuestItems = { [1003] = { 77 } }
     MakeSpace.Data.QuestInfo = { [77] = { 1, 1, "Bounty" } }

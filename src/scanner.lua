@@ -188,6 +188,15 @@ local function settingValue(key)
   return MakeSpace.Settings.Get(key)
 end
 
+--- Which instance you stand in: the 8th value GetInstanceInfo gives (0 in the open
+-- world). nil when the client has no such call, so nothing depends on a guess.
+local function currentInstanceID()
+  if not GetInstanceInfo then return nil end
+  local ok, _, _, _, _, _, _, _, instanceID = pcall(GetInstanceInfo)
+  if ok and type(instanceID) == "number" then return instanceID end
+  return nil
+end
+
 local function getPlayerState()
   local class, playerClass = UnitClass("player")
   local race, raceFile = UnitRace("player")
@@ -251,6 +260,7 @@ local function getPlayerState()
     professionSource = professionSource,
     bestBandageID = bestBandageID,
     cheapIsSafe = settingValue("cheapIsSafe"),
+    instanceID = currentInstanceID(),
   }
 end
 
@@ -341,9 +351,10 @@ local function equippedInSlotsFor(equipSlot)
     if not link then
       worn[#worn + 1] = { quality = 0, itemLevel = 0 }
     else
-      local _, _, quality, itemLevel = getItemInfo(link)
+      local _, _, quality, itemLevel, _, _, _, _, wornEquipSlot, _, _, _, wornSubClassID = getItemInfo(link)
       if not (quality and itemLevel) then return nil end
-      worn[#worn + 1] = { quality = quality, itemLevel = itemLevel }
+      worn[#worn + 1] = { quality = quality, itemLevel = itemLevel, link = link, inventorySlot = inventorySlot,
+        equipSlot = wornEquipSlot, subClassID = wornSubClassID }
     end
   end
   return worn
@@ -498,6 +509,8 @@ end
 -- item field, so read it from the item's own tooltip. Only recipes ask for it.
 local skillTip
 local skillPattern
+-- Standing in for the bag number when a tooltip is read from a slot you wear.
+local WORN = "worn"
 
 local function requiredSkillPattern()
   if skillPattern ~= nil then return skillPattern or nil end
@@ -520,7 +533,11 @@ local function eachTooltipLine(bag, slot, first, visit, blank)
   end
   skillTip:SetOwner(UIParent, "ANCHOR_NONE")
   skillTip:ClearLines()
-  skillTip:SetBagItem(bag, slot)
+  if bag == WORN then
+    skillTip:SetInventoryItem("player", slot)
+  else
+    skillTip:SetBagItem(bag, slot)
+  end
   for line = first, skillTip:NumLines() do
     local text = _G["MakeSpaceSkillTipTextLeft" .. line]
     local content = text and text:GetText() or blank
@@ -582,6 +599,34 @@ local function readHasEffect(bag, slot)
   return found
 end
 
+-- "27 Armor" and "(8.2 damage per second)", from the game's own strings so other
+-- locales match. English fallbacks when the strings are missing.
+local function numberPattern(template, fallback)
+  local format = template or fallback
+  local escaped = format:gsub("[%^%$%(%)%.%[%]%*%+%-%?]", "%%%0")
+  return (escaped:gsub("%%s", "([%%d%%.,]+)"))
+end
+local armorPattern, damagePattern
+
+local function toNumber(text)
+  return tonumber((text:gsub(",", ".")))
+end
+
+--- The armor and the damage per second a gear tooltip states.
+-- @return number|nil armor, number|nil dps
+local function readGearNumbers(bag, slot)
+  armorPattern = armorPattern or numberPattern(_G.ARMOR_TEMPLATE, "%s Armor")
+  damagePattern = damagePattern or numberPattern(_G.DPS_TEMPLATE, "(%s damage per second)")
+  local armor, dps
+  eachTooltipLine(bag, slot, 2, function(content)
+    local a = content:match("^" .. armorPattern)
+    if a then armor = toNumber(a) end
+    local d = content:match(damagePattern)
+    if d then dps = toNumber(d) end
+  end)
+  return armor, dps
+end
+
 --- The first bag slot holding this item.
 -- @return number|nil bag, number|nil slot
 local function findInBags(itemID)
@@ -605,9 +650,15 @@ function MakeSpace.Scanner.TooltipTextOf(itemID)
   return lines
 end
 
+local WHITE_QUALITY = 1
+local WEAPON_CLASS_ID = 2
+local ARMOR_CLASS_ID = 4
+local OFF_HAND_SLOT = 17
 local RECIPE_CLASS_ID = 9
 local QUEST_CLASS_ID = 12
 local CONSUMABLE_CLASS_ID = 0
+-- Containers, gems, ammo, recipes, keys, consumables: protected or judged on their own.
+local USE_READ_SKIPPED_CLASSES = { [0] = true, [1] = true, [3] = true, [6] = true, [9] = true, [13] = true }
 local POTION_SUBCLASS_ID = 1
 local FOOD_SUBCLASS_ID = 5
 local BANDAGE_SUBCLASS_ID = 7
@@ -696,6 +747,23 @@ local function readHasEffectOrUnread(bag, slot)
   return found
 end
 
+--- Whether an item that is not gear can be used: a Use line in its tooltip, or a spell
+-- the game attaches to it. A tooltip the client has not filled in yet counts as "yes",
+-- so no green is shown that a later scan would take back. Outside the game there is no
+-- tooltip to read and the answer is "no".
+local function readCanBeUsed(bag, slot, link, itemID)
+  local found = readHasEffect(bag, slot)
+  if not found then
+    local getSpell = (_G.C_Item and _G.C_Item.GetItemSpell) or _G.GetItemSpell
+    if getSpell and (link or itemID) then
+      local ok, spellName, spellID = pcall(getSpell, link or itemID)
+      if ok and (spellName or spellID) then found = true end
+    end
+  end
+  if not found and CreateFrame and UIParent and not tooltipIsFilledIn() then return true end
+  return found
+end
+
 -- A "found nothing" answer can be early: the client fills in an item's spell lines
 -- (a Use effect) a little after the rest of the tooltip, most of all for an item it
 -- has not seen before. So a negative for something that may turn up late is read
@@ -724,6 +792,29 @@ local function readTooltipOnce(kind, read, bag, slot, link, mayAppearLate)
   return first, second, third
 end
 
+--- Put the numbers the white-gear comparison needs on the item and on what you wear in
+-- its slots: armor and damage per second, and for a one-hander the off hand too.
+local function addGearNumbers(item, bag, slot)
+  item.armor, item.dps = readTooltipOnce("gear", readGearNumbers, bag, slot, item.link)
+  for _, worn in ipairs(item.equippedInSlots) do
+    if worn.link then
+      worn.armor, worn.dps = readTooltipOnce("gear", readGearNumbers, WORN, worn.inventorySlot, worn.link)
+    end
+  end
+  if item.classID == WEAPON_CLASS_ID and item.equipSlot == "INVTYPE_WEAPON" then
+    local link = GetInventoryItemLink("player", OFF_HAND_SLOT)
+    if not link then
+      item.offHand = { quality = 0, itemLevel = 0 }
+    else
+      local _, _, quality, itemLevel = getItemInfo(link)
+      if quality and itemLevel then
+        local _, dps = readTooltipOnce("gear", readGearNumbers, WORN, OFF_HAND_SLOT, link)
+        item.offHand = { quality = quality, itemLevel = itemLevel, dps = dps }
+      end
+    end
+  end
+end
+
 --- Gather item data from the WoW API for one bag slot.
 -- @param bag   number  Bag index
 -- @param slot  number  Slot index (1-N)
@@ -747,6 +838,20 @@ local function gatherItem(bag, slot, state)
   if item and (item.isEquippable or item.classID == QUEST_CLASS_ID) then
     local reader = item.classID == QUEST_CLASS_ID and readHasEffectOrUnread or readHasEffect
     item.hasEffect = readTooltipOnce("effect", reader, bag, slot, item.link, true)
+  end
+  -- Anything else you can use (a figurine, a toy) is kept for what it does, so it never
+  -- gets a green. Consumables are judged by their own rules, and the classes the safety
+  -- check protects as a whole (bags, gems, ammo, recipes, keys) need no reading.
+  if item and not item.isEquippable and item.classID ~= QUEST_CLASS_ID
+      and not USE_READ_SKIPPED_CLASSES[item.classID] then
+    item.hasEffect = readTooltipOnce("canUse", function(b, s) return readCanBeUsed(b, s, item.link, item.id) end,
+      bag, slot, item.link, true)
+  end
+  -- White gear is judged by its numbers against what you wear: armor for armor, damage
+  -- per second for weapons. Nothing else needs them, so nothing else is read.
+  if item and item.isEquippable and item.quality == WHITE_QUALITY and item.equippedInSlots
+      and (item.classID == ARMOR_CLASS_ID or item.classID == WEAPON_CLASS_ID) then
+    addGearNumbers(item, bag, slot)
   end
   if item and item.classID == RECIPE_CLASS_ID then
     item.requiredSkill, item.recipeKnown = readTooltipOnce("recipe", readRecipeFacts, bag, slot, item.link)
@@ -780,12 +885,20 @@ local function professionCacheKey(state)
   return key
 end
 
+--- Part of the cache key for the off-hand weapon a one-hander is compared against.
+local function offHandKey(item)
+  local off = item.offHand
+  if not off then return "-" end
+  return off.quality .. "/" .. off.itemLevel .. "/" .. tostring(off.dps)
+end
+
 --- Part of the cache key for the gear the item is compared against.
 local function equippedKey(item)
   if not item.equippedInSlots then return "-" end
   local parts = {}
   for _, worn in ipairs(item.equippedInSlots) do
-    parts[#parts + 1] = worn.quality .. "/" .. worn.itemLevel
+    parts[#parts + 1] = worn.quality .. "/" .. worn.itemLevel .. "/" .. tostring(worn.armor)
+        .. "/" .. tostring(worn.dps) .. "/" .. tostring(worn.equipSlot)
   end
   return table.concat(parts, ",")
 end
@@ -810,6 +923,7 @@ local function evaluateCached(item, state, profKey)
       .. ":" .. tostring(item.givesStats) .. ":" .. tostring(item.levelLimited)
       .. ":" .. tostring(item.restoresManaOnly)
       .. ":" .. tostring(item.hasEffect)
+      .. ":" .. tostring(item.armor) .. ":" .. tostring(item.dps) .. ":" .. offHandKey(item)
       .. ":" .. tostring(item.healAmount) .. ":" .. tostring(item.healAmount and state.maxHealth and math.floor(state.maxHealth / 250))
       .. ":" .. tostring(state.bestBandageID)
       .. ":" .. tostring(item.betterInBags)
@@ -819,6 +933,7 @@ local function evaluateCached(item, state, profKey)
       .. ":" .. tostring(item.stalePrice)
       .. ":" .. tostring(state.priceAgeDays)
       .. ":" .. tostring(state.cheapIsSafe)
+      .. ":" .. tostring(state.instanceID)
       .. ":" .. tostring(item.isLocked and state.canPickLocks)
       .. ":" .. profKey
   local cached = verdictCache[cacheKey]

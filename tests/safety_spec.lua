@@ -26,6 +26,23 @@ describe("Safety.Protections", function()
     assert.are.equal(0, #MakeSpace.Safety.Protections({ id = 990300, classID = 15 }))
   end)
 
+  it("protects an item that is not gear but has a Use effect", function()
+    assert.are.equal("use_effect",
+      MakeSpace.Safety.Protections({ id = 990311, classID = 15, hasEffect = true })[1])
+    assert.are.equal(0, #MakeSpace.Safety.Protections({ id = 990311, classID = 15, hasEffect = false }))
+  end)
+
+  it("leaves a quest item with an effect to the quest rules", function()
+    local names = MakeSpace.Safety.Protections({ id = 990313, classID = 12, hasEffect = true })
+    assert.are.equal(1, #names)
+    assert.are.equal("quest_item", names[1])
+  end)
+
+  it("leaves gear with an effect to the rules that judge gear", function()
+    assert.are.equal(0, #MakeSpace.Safety.Protections(
+      { id = 990312, classID = 4, isEquippable = true, hasEffect = true }))
+  end)
+
   it("protects recipe reagents, vendor reagents and spell reagents", function()
     assert.are.equal("recipe_reagent", MakeSpace.Safety.Protections({ id = 2449, classID = 7 })[1])
     assert.are.equal("vendor_reagent", MakeSpace.Safety.Protections({ id = 3371, classID = 7 })[1])

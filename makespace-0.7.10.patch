@@ -1,0 +1,648 @@
+diff --git a/DESIGN.md b/DESIGN.md
+index c818c76..d4cb35a 100644
+--- a/DESIGN.md
++++ b/DESIGN.md
+@@ -86,12 +86,12 @@ Keep it short. An entry needs a reason, or it does not belong. When a test enfor
+ - **Settings live in one list and only make the addon quieter.** `src/settings.lua` holds the definitions, the options panel (`src/settingspanel.lua`) is a loop over them, and slash commands set values through the same `Settings.Set`. A setting may hide a dot, drop a green or turn a feature off, so there is no "relaxed" mode. The one exception is the price source: it changes whose prices judge an item, so an item can be green under one source and not the other, through the same careful price rules (a TSM price has no age, which is the trade-off written down above). The one that touches verdicts, `cheapIsSafe`, is a field of the player state and part of the `evaluateCached` key, so a change takes effect on the next scan with no cache clear (0.7.8). A setting that changes only what is drawn (yellow dots off) leaves the scan results as they were, and Baganator is only asked to redraw when they changed, so the entry point forces that redraw itself (`Overlay.RefreshBagAddons`). The tooltip has two settings because it has two jobs: the dot's reason, and what the item is used for (0.7.8).
+ - **Settings are account-wide, not per character.** `priceSource` and `vendorPulse` used to be in `MakeSpaceDB`, saved per character, though which price addon you run is not a character fact. `Settings.Init` moves them to `MakeSpaceAccountDB.settings` on login; the first character to log in sets the account value and the next characters' old values are dropped. Every missing or invalid value is filled with its default at login, so the panel and every reader find a real value (0.7.8).
+ - **The options panel uses `RegisterAddOnSetting` on the saved table and never a proxy setting.** Since 11.0.2 its signature is `(category, variable, variableKey, variableTbl, variableType, name, default)`. Other Forever addons reported that a proxy setter can be called with its default while the category is built (resetting what was saved) and that Lua getters and setters in a panel taint Blizzard's options search. Each control is made under `pcall`, so a client that differs loses a control, not the dots; the value-changed callback runs a frame later. `CreateDropdown` and `CreateControlTextContainer` on interface 16001 are still to confirm in game (0.7.8).
+-- **Anything you can use that is not gear is protected as `use_effect`.** A gray figurine that summons a companion for ten minutes was offered for deletion by the bags-full button, because nothing said it did anything. The scanner now reads a Use line from the tooltip, or a spell the game attaches to the item (`GetItemSpell`), for every item outside gear, quest items, consumables and the classes Safety already protects. A tooltip the client has not filled in counts as "can be used", so a green is never shown that the next scan takes back. The protection is in Safety, so it holds for every rule and for the make-room list. Gear and quest items keep their own handling (0.7.9).
+-- **White gear is compared by its numbers.** A white has no stats, so armor value is the whole comparison for armor: it is no better than what you wear when every slot it fits holds at least as much armor, whatever the quality (a gray with more armor beats it). A weapon is compared by damage per second with the weapon in the same hand, one-handers with one-handers and two-handers with two-handers. Left out on purpose: ranged weapons (a class uses one kind), a rogue's daggers (the class abilities need one), and a one-hander that beats your off-hand weapon (or one whose damage could not be read) or fits an empty off hand of a class that can dual wield. The numbers come from the tooltip (`ARMOR_TEMPLATE` and `DPS_TEMPLATE`, English fallbacks), for the bag item and for each worn item, and are part of the cache key. Not confirmed in game: that Forever's tooltips carry both lines in this wording (0.7.9).
+-- **Gray gear for an empty slot below level 10 gets no green.** A new character may well wear it (0.7.9).
++- **Anything you can use that is not gear is protected as `use_effect`.** A gray figurine that summons a companion for ten minutes was offered for deletion by the bags-full button, because nothing said it did anything. The scanner now asks the game for a spell on the item (`GetItemSpell`) and, when there is none, reads a Use line from the tooltip, for every item outside gear, quest items, consumables and the classes Safety already protects. A spell is final and needs no tooltip; "none" is not, since it can also mean the data has not arrived, so the tooltip and its 30 second recheck stay for that case, and an item still waiting is asked for with `C_Item.RequestLoadItemDataByID` and rescanned on `ITEM_DATA_LOAD_RESULT` (0.7.10). The field is `canBeUsed`; `hasEffect` stays for gear and quest items. A tooltip the client has not filled in counts as "can be used", so a green is never shown that the next scan takes back. The protection is in Safety, so it holds for every rule and for the make-room list. Gear and quest items keep their own handling (0.7.9).
++- **White gear is compared by its numbers.** A white has no stats, so armor value is the whole comparison for armor: it is no better than what you wear when every slot it fits holds at least as much armor, whatever the quality (a gray with more armor beats it). A weapon is compared by damage per second with the weapon in the same hand, one-handers with one-handers and two-handers with two-handers, and what you wear must have 1.5 times the damage per second (`WEAPON_DPS_MARGIN`, also for the off-hand weapon): a slower weapon can hit harder with the abilities that strike once, so a close call stays silent. A flat margin was chosen over comparing top hits because it is one number to tune; it narrows that risk without removing it (0.7.10). Left out on purpose: ranged weapons (a class uses one kind), a rogue's daggers (the class abilities need one), and a one-hander that beats your off-hand weapon (or one whose damage could not be read) or fits an empty off hand of a class that can dual wield. The numbers come from the tooltip (`ARMOR_TEMPLATE` and `DPS_TEMPLATE`, English fallbacks), for the bag item and for each worn item, and are part of the cache key. Not confirmed in game: that Forever's tooltips carry both lines in this wording (0.7.9).
++- **Gray gear for an empty slot below level 10 gets no green.** A new character may well wear it (0.7.9). The bags-full button follows the same rule through one shared function, `Verdict.IsStarterGear`, so the two cannot disagree (0.7.10).
+ - **A price borrowed from another version never speaks.** When the player's version of a random-suffix item has no price and the dearest listed version stands in, that price keeps a green away but is not quoted as "auction up to ...", since it belongs to another version. The yellow is silent (0.7.9).
+ - **Items that only matter inside their dungeon are a hand-kept list** (`data/dungeon_items.lua`, with the dungeon's name for the hint). They are green only when `GetInstanceInfo` says you are out in the world (`"none"`), and then they lift the quest protections. Inside any instance, or when the call gives nothing, they say nothing. An earlier draft compared the instance ID with the dungeon's (229 for Blackrock Spire in Classic); that makes a wrong ID in Forever a wrong green, so the check does not use an ID. The place is part of the player state and of the cache key, and `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` rescan without clearing the cache. Omokk's Head (12534) is the first entry: it drops again each run. Risk accepted: leaving the dungeon mid-run and deleting it means waiting for the reset (0.7.9).
+-- **Mage scrolls are a generated list**, because nothing in an item's fields marks them. Every untranslated "Scroll: ..." for Comprehension has the description "A Mage can decipher this with their Comprehension skill." in the item table, and `tools/build_mage_scrolls.py` collects those. The hint is yellow for every class, since a non-Mage can only sell it, and carries the auction price when one is known (0.7.9).
++- **Mage scrolls are a generated list**, because nothing in an item's fields marks them. Every untranslated "Scroll: ..." for Comprehension has the description "A Mage can decipher this with their Comprehension skill." in the item table, and `tools/build_mage_scrolls.py` collects those. The hint is yellow for every class, since a non-Mage can only sell it, and carries the auction price when one is known (0.7.9). A scroll the list lacks is also caught by its name: a consumable of the Scroll subclass named "Scroll: " and capitals only (0.7.10).
+ - **The addon sits under Inventory in the AddOns list** (`## Category: Inventory`, the game's own name for bag, bank and guild bank addons) (0.7.6).
+ - **A dot is checked against the button that carries it.** A bag addon that recycles a button for an empty slot never calls us, so a dot whose button shows no icon is hidden on every scan and again when the button is shown (0.7.6).
+ 
+diff --git a/MakeSpace.lua b/MakeSpace.lua
+index 152b7be..ea657fb 100644
+--- a/MakeSpace.lua
++++ b/MakeSpace.lua
+@@ -193,6 +193,7 @@ local function onPlayerLogin(self)
+   -- items they hold.
+   pcall(self.RegisterEvent, self, "EQUIPMENT_SETS_CHANGED")
+   -- Walking into or out of a dungeon changes which items still matter.
++  pcall(self.RegisterEvent, self, "ITEM_DATA_LOAD_RESULT")
+   pcall(self.RegisterEvent, self, "PLAYER_ENTERING_WORLD")
+   pcall(self.RegisterEvent, self, "ZONE_CHANGED_NEW_AREA")
+   self:RegisterEvent("LOOT_OPENED")
+@@ -259,6 +260,7 @@ local EVENT_HANDLERS = {
+   PLAYER_LOGIN           = onPlayerLogin,
+   BAG_UPDATE_DELAYED     = rescanSoon,
+   GET_ITEM_INFO_RECEIVED = rescanSoon,
++  ITEM_DATA_LOAD_RESULT  = rescanSoon,
+   PLAYER_LEVEL_UP        = onPlayerLevelUp,
+   QUEST_TURNED_IN        = invalidateAndRescan,
+   QUEST_ACCEPTED         = invalidateAndRescan,
+diff --git a/MakeSpace.toc b/MakeSpace.toc
+index 3b0e656..a27a26f 100644
+--- a/MakeSpace.toc
++++ b/MakeSpace.toc
+@@ -3,7 +3,7 @@
+ ## Notes: Colored dots on bag items that mark what to delete, vendor, bank or keep
+ ## Author: lingonkvist
+ ## Category: Inventory
+-## Version: 0.7.9
++## Version: 0.7.10
+ ## IconTexture: Interface\AddOns\MakeSpace\textures\icon
+ ## SavedVariables: MakeSpaceAccountDB
+ ## SavedVariablesPerCharacter: MakeSpaceDB
+diff --git a/README.md b/README.md
+index a12caee..3d7dce0 100644
+--- a/README.md
++++ b/README.md
+@@ -20,9 +20,9 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
+ - Vendor-sold reagents for professions you do not have, and class reagents for other classes.
+ - Bound gear 20 or more levels below you (rare and better stay yellow). Gear with a Use effect, proc or special Equip effect is left alone, and so is any trinket.
+ - White armor your class cannot wear (yet), or that has no more armor than what you wear in that slot, whatever its quality.
+-- White weapons your class can never learn, or that hit for less than the weapon in the same hand (a rogue keeps daggers; a one-hander that beats your off hand is left alone). Ammo for a class with no matching ranged weapon. Follows Forever's own skill data (rogues use axes there).
++- White weapons your class can never learn, or that the weapon in the same hand beats by half again in damage per second (a rogue keeps daggers; a one-hander that comes close to your off hand is left alone). Ammo for a class with no matching ranged weapon. Follows Forever's own skill data (rogues use axes there).
+ - Omokk's Head once you are out in the world (silent inside any dungeon). It drops again on the next run, so only the slot is at stake.
+-- The cheapest gray. Deleting it lights the next. At a vendor, every gray that sells lights green (its price in the tooltip). Gray gear in a slot you wear nothing in gets no dot before level 10, and an item with a Use effect never does.
++- The cheapest gray. Deleting it lights the next. At a vendor, every gray that sells lights green (its price in the tooltip). Gray gear in a slot you wear nothing in gets no dot before level 10 and is never offered by the bags-full button, and an item with a Use effect never gets either.
+ - Trade goods that no recipe or quest uses.
+ - Recipes you already know, when they are soulbound (nothing can use or sell them).
+ - Lore books with no use: the Tale of I'lalai books. The Crystal Pylon User's Manual is tied to its quest, "Making Sense of It", and goes green with it. A quest that still asks for one keeps it safe.
+@@ -42,7 +42,7 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
+ - **Outleveled consumables:** food, drink, potions, elixirs, flasks and stat scrolls that need a level 10 or more below yours (16 from level 55). Food, drink and stat scrolls only when your bags hold a better one you can use. Potions say which to use instead: `Best for you: Major Healing Potion (level 45)`. Items with their own level limit, non-stat elixirs and food with an effect are left alone. A quest you could still take that wants the item is named under the hint.
+ - Bandages that heal under 20% of your health (`Heals 9% of your health`), with your best known bandage named when you have one.
+ - Mana potions, drinks and Intellect scrolls for classes that cannot use them.
+-- Mage scrolls (`Scroll: DOST OREM` and the rest), with what the auction pays when it is known. A Mage deciphers them with Comprehension.
++- Mage scrolls (`Scroll: DOST OREM` and the rest; a new one is caught by its all-capitals name), with what the auction pays when it is known. A Mage deciphers them with Comprehension.
+ - Dropped crafting materials that none of your professions use (once both primary slots are taken; not for Cooking, First Aid or Fishing materials).
+ - Quest starters whose quest you finished, when something may still want them later: `Later quests may want it`. Items a quest only hands out are green as before.
+ - Quest items for the other faction only.
+diff --git a/src/commands.lua b/src/commands.lua
+index 523ce53..006e079 100644
+--- a/src/commands.lua
++++ b/src/commands.lua
+@@ -439,17 +439,23 @@ local COMMAND_HANDLERS = {
+       print("  bandage heal, read from the tooltip: " .. tostring(item.healAmount or "not found")
+         .. ", your max health: " .. tostring(explained.state and explained.state.maxHealth or "unknown"))
+     end
+-    if (item.isEquippable or item.hasEffect ~= nil) and explained.fromBag then
++    if (item.isEquippable or item.hasEffect ~= nil or item.canBeUsed ~= nil) and explained.fromBag then
+       -- Gear, or anything else you can use, with a Use or on-hit effect is kept for what it does; show what the
+       -- scanner saw, and what the game itself says, when it found none.
+-      print("  effect, read from the tooltip: " .. (item.hasEffect and "found" or "none found"))
++      local effect = item.hasEffect
++      if item.canBeUsed ~= nil then
++        effect = item.canBeUsed
++        print("  can be used, by the game's item spell or the tooltip's Use line: " .. (effect and "yes" or "no"))
++      else
++        print("  effect, read from the tooltip: " .. (effect and "found" or "none found"))
++      end
+       local getSpell = (_G.C_Item and _G.C_Item.GetItemSpell) or _G.GetItemSpell
+       if getSpell then
+         local ok, spellName, spellID = pcall(getSpell, item.link or item.id)
+         print("  the game's item spell: " .. ((ok and (spellName or spellID))
+           and (tostring(spellName) .. " (spell " .. tostring(spellID) .. ")") or "none"))
+       end
+-      if not item.hasEffect and MakeSpace.Scanner.TooltipTextOf then
++      if not effect and MakeSpace.Scanner.TooltipTextOf then
+         for _, text in ipairs(MakeSpace.Scanner.TooltipTextOf(item.id) or {}) do
+           print("    tooltip: " .. text)
+         end
+diff --git a/src/makeroom.lua b/src/makeroom.lua
+index a0e7a43..bb6528d 100644
+--- a/src/makeroom.lua
++++ b/src/makeroom.lua
+@@ -27,7 +27,8 @@ local NEVER_JUNK_CLASSES = {
+ -- already calls it safe, so a possible upgrade is never offered.
+ -- @param item table    the scanner's item fields
+ -- @param existing table|nil the slot's verdict result
+-function MakeSpace.MakeRoom.IsJunkCandidate(item, existing)
++-- @param level number|nil your level
++function MakeSpace.MakeRoom.IsJunkCandidate(item, existing, level)
+   if item.isKept or item.isFlagged then return false end
+   if (item.sellPrice or 0) <= 0 then return false end
+   if MakeSpace.Safety.IsProtected(item) then return false end
+@@ -35,7 +36,9 @@ function MakeSpace.MakeRoom.IsJunkCandidate(item, existing)
+   if item.isMarkedGreen then return true end
+   if NEVER_JUNK_CLASSES[item.classID] then return false end
+ 
+-  if item.quality == POOR_QUALITY then return true end
++  if item.quality == POOR_QUALITY then
++    return not MakeSpace.Verdict.IsStarterGear(item, level)
++  end
+   if item.quality ~= COMMON_QUALITY then return false end
+   if item.isEquippable then
+     return existing ~= nil and existing.verdict == "green"
+diff --git a/src/notes.lua b/src/notes.lua
+index 1d321b0..1ce1a57 100644
+--- a/src/notes.lua
++++ b/src/notes.lua
+@@ -163,9 +163,9 @@ local NOTES = {
+     -- A Mage reads it with Comprehension. Anyone else can only sell it, and the price line
+     -- that follows says what it fetches.
+     if isMage then
+-      return "Mages decipher it, the auction may pay", "Mage scroll", "Decipher it with Comprehension"
++      return "Mages decipher it", "Mage scroll", "Decipher it with Comprehension"
+     end
+-    return "Only Mages can decipher it, the auction may pay", "Mage scroll", "Only Mages can read it"
++    return "Only Mages can decipher it", "Mage scroll", "Only Mages can read it"
+   end,
+   no_mana = function(who)
+     -- The item's own name says "Mana", so the heading only has to say it is no use to you.
+diff --git a/src/safety.lua b/src/safety.lua
+index 5c52354..966393d 100644
+--- a/src/safety.lua
++++ b/src/safety.lua
+@@ -66,7 +66,7 @@ local PROTECTIONS = {
+   -- Gear with an effect is left to the gear rules, and a quest item to the quest rules:
+   -- both already keep what they cannot call safe.
+   { name = "use_effect", test = function(item)
+-      return (item.hasEffect and not item.isEquippable and item.classID ~= QUEST_CLASS_ID) or false
++      return item.canBeUsed or false
+     end },
+   { name = "recipe_reagent", test = function(item)
+       return data().ReagentProfessions and data().ReagentProfessions[item.id] or false
+diff --git a/src/scanner.lua b/src/scanner.lua
+index a26012c..e1e9df4 100644
+--- a/src/scanner.lua
++++ b/src/scanner.lua
+@@ -748,21 +748,38 @@ local function readHasEffectOrUnread(bag, slot)
+   return found
+ end
+ 
+---- Whether an item that is not gear can be used: a Use line in its tooltip, or a spell
+--- the game attaches to it. A tooltip the client has not filled in yet counts as "yes",
++-- Does the game attach a spell to this item? A yes is final and needs no tooltip. A no
++-- may only mean the data has not arrived, so it settles nothing by itself.
++local function itemHasSpell(link, itemID)
++  local getSpell = (_G.C_Item and _G.C_Item.GetItemSpell) or _G.GetItemSpell
++  if not (getSpell and (link or itemID)) then return false end
++  local ok, spellName, spellID = pcall(getSpell, link or itemID)
++  return (ok and (spellName or spellID)) and true or false
++end
++
++-- Items the game has been asked to load, so each is asked once. A tooltip that has not
++-- filled in is waiting for exactly this; ITEM_DATA_LOAD_RESULT then triggers a rescan.
++local requestedItemData = {}
++
++local function askForItemData(itemID)
++  local request = _G.C_Item and _G.C_Item.RequestLoadItemDataByID
++  if not (request and itemID) or requestedItemData[itemID] then return end
++  requestedItemData[itemID] = true
++  pcall(request, itemID)
++end
++
++--- Whether an item that is not gear can be used: a spell the game attaches to it, or a
++-- Use line in its tooltip. A tooltip the client has not filled in yet counts as "yes",
+ -- so no green is shown that a later scan would take back. Outside the game there is no
+ -- tooltip to read and the answer is "no".
+ local function readCanBeUsed(bag, slot, link, itemID)
+-  local found = readHasEffect(bag, slot)
+-  if not found then
+-    local getSpell = (_G.C_Item and _G.C_Item.GetItemSpell) or _G.GetItemSpell
+-    if getSpell and (link or itemID) then
+-      local ok, spellName, spellID = pcall(getSpell, link or itemID)
+-      if ok and (spellName or spellID) then found = true end
+-    end
++  if itemHasSpell(link, itemID) then return true end
++  if readHasEffect(bag, slot) then return true end
++  if CreateFrame and UIParent and not tooltipIsFilledIn() then
++    askForItemData(itemID)
++    return true
+   end
+-  if not found and CreateFrame and UIParent and not tooltipIsFilledIn() then return true end
+-  return found
++  return false
+ end
+ 
+ -- A "found nothing" answer can be early: the client fills in an item's spell lines
+@@ -846,7 +863,7 @@ local function gatherItem(bag, slot, state)
+   -- check protects as a whole (bags, gems, ammo, recipes, keys) need no reading.
+   if item and not item.isEquippable and item.classID ~= QUEST_CLASS_ID
+       and not USE_READ_SKIPPED_CLASSES[item.classID] then
+-    item.hasEffect = readTooltipOnce("canUse", function(b, s) return readCanBeUsed(b, s, item.link, item.id) end,
++    item.canBeUsed = readTooltipOnce("canUse", function(b, s) return readCanBeUsed(b, s, item.link, item.id) end,
+       bag, slot, item.link, true)
+   end
+   -- White gear is judged by its numbers against what you wear: armor for armor, damage
+@@ -924,7 +941,7 @@ local function evaluateCached(item, state, profKey)
+       .. ":" .. tostring(item.requiredSkill) .. ":" .. tostring(item.recipeKnown) .. ":" .. tostring(item.restoresHealthOrMana) .. ":" .. tostring(item.givesBuff)
+       .. ":" .. tostring(item.givesStats) .. ":" .. tostring(item.levelLimited)
+       .. ":" .. tostring(item.restoresManaOnly)
+-      .. ":" .. tostring(item.hasEffect)
++      .. ":" .. tostring(item.hasEffect) .. ":" .. tostring(item.canBeUsed)
+       .. ":" .. tostring(item.armor) .. ":" .. tostring(item.dps) .. ":" .. offHandKey(item)
+       .. ":" .. tostring(item.healAmount) .. ":" .. tostring(item.healAmount and state.maxHealth and math.floor(state.maxHealth / 250))
+       .. ":" .. tostring(state.bestBandageID)
+@@ -1078,7 +1095,7 @@ local function summarizeBags(junkCandidates)
+ end
+ 
+ -- Making room for loot runs last, on the final results.
+-local function planMakeRoom(junkCandidates, stackRoom, freeSlots)
++local function planMakeRoom(junkCandidates, stackRoom, freeSlots, level)
+   lootPlan = { take = {}, deletes = {}, active = false }
+   lastFreeSlots, lastJunkCount = freeSlots, 0
+   lastCheapestJunk = nil
+@@ -1088,7 +1105,7 @@ local function planMakeRoom(junkCandidates, stackRoom, freeSlots)
+ 
+   local junkEntries = {}
+   for _, candidate in ipairs(junkCandidates) do
+-    if candidate.general and MakeSpace.MakeRoom.IsJunkCandidate(candidate.item, slotResults[candidate.key]) then
++    if candidate.general and MakeSpace.MakeRoom.IsJunkCandidate(candidate.item, slotResults[candidate.key], level) then
+       -- Ranked by what it would fetch, so a gray-looking item that sells well
+       -- at auction is not the one offered for deletion.
+       junkEntries[#junkEntries + 1] = {
+@@ -1193,7 +1210,7 @@ local function scanAllSlots()
+   showBagGrays(poorQuality)
+   thinGrays(poorQualityBank)
+   summarizeBags(junkCandidates)
+-  planMakeRoom(junkCandidates, stackRoom, freeSlots)
++  planMakeRoom(junkCandidates, stackRoom, freeSlots, state.level)
+ end
+ 
+ -- Bag addons only need telling when something MakeSpace would draw changed, so
+@@ -1496,6 +1513,7 @@ end
+ -- tooltip says, so clearing it there would only bring the cost back.
+ function MakeSpace.Scanner.ClearTooltipCache()
+   tooltipFacts = {}
++  requestedItemData = {}
+ end
+ 
+ --- Forget only which recipes were read as known. Learning one changes the tooltip of
+diff --git a/src/verdict.lua b/src/verdict.lua
+index b6cfd19..bb52918 100644
+--- a/src/verdict.lua
++++ b/src/verdict.lua
+@@ -607,12 +607,19 @@ local function fillsAnEmptySlot(item)
+   return false
+ end
+ 
++--- Is this gear for a slot you wear nothing in, while you are still too low a level for
++-- that to be on purpose? Such a piece is no junk, whatever it is worth. Shared by the
++-- gray's verdict and by making room, so the two never disagree.
++-- @param item table   the scanner's item fields
++-- @param level number your level
++function MakeSpace.Verdict.IsStarterGear(item, level)
++  return (item.isEquippable and (level or 1) < NAKED_SLOT_LEVEL and fillsAnEmptySlot(item)) or false
++end
++
+ local function evaluatePoorQuality(item, state)
+   if item.quality ~= POOR_QUALITY then return nil end
+   if item.questItemQuestIDs then return nil end
+-  if item.isEquippable and (state.level or 1) < NAKED_SLOT_LEVEL and fillsAnEmptySlot(item) then
+-    return nil
+-  end
++  if MakeSpace.Verdict.IsStarterGear(item, state.level) then return nil end
+   if MakeSpace.Data.ReagentProfessions
+       and MakeSpace.Data.ReagentProfessions[item.id] then
+     return nil
+@@ -1135,10 +1142,18 @@ end
+ 
+ -- The untranslated scrolls a Mage deciphers (data/mage_scrolls.lua). They drop all over
+ -- the world and sell on the auction house, so each is a hint with the price beside it.
+--- Nothing in an item's fields marks them, hence the list.
++-- Nothing in an item's fields marks them, hence the list. One the list has not got yet
++-- is still caught by its name: the untranslated ones are "Scroll:" and a scrambled name
++-- in capitals.
++local SCROLL_SUBCLASS_ID = 4
++local function looksLikeMageScroll(item)
++  return item.classID == 0 and item.subClassID == SCROLL_SUBCLASS_ID
++    and type(item.name) == "string" and item.name:match("^Scroll: [A-Z][A-Z' %-]*$") ~= nil
++end
++
+ local function evaluateMageScroll(item, state)
+   local scrolls = MakeSpace.Data and MakeSpace.Data.MageScrolls
+-  if not (scrolls and scrolls[item.id]) then return nil end
++  if not ((scrolls and scrolls[item.id]) or looksLikeMageScroll(item)) then return nil end
+   if wantedByQuest(item, state) then return nil end
+   return yellow("mage_scroll", state.playerClass == "MAGE")
+ end
+@@ -1397,6 +1412,11 @@ local MISC_ARMOR_SUBCLASS_ID = 0 -- rings, necks, trinkets and the like: no armo
+ -- Classes that can wear a weapon in each hand, so an empty off hand may still be filled.
+ local DUAL_WIELD_CLASSES = { WARRIOR = true, ROGUE = true, HUNTER = true, SHAMAN = true }
+ local DAGGER_SUBCLASS_ID = 15
++-- A slow weapon can hit harder than a fast one with more damage per second, and the
++-- abilities that strike once care about that. So what you wear must have this many times
++-- the damage per second before a white weapon is called worse: a plain margin, not a
++-- damage calculation.
++local WEAPON_DPS_MARGIN = 1.5
+ local TWO_HAND_SLOT = "INVTYPE_2HWEAPON"
+ -- Bows, guns, crossbows, wands and thrown weapons: a class uses one kind, so a worse one
+ -- of another kind is not a spare.
+@@ -1414,27 +1434,27 @@ local function armorNoBetterThanWorn(item, equipped)
+ end
+ 
+ -- Is the off hand no use for this one-hander? It is when you wear a shield or a held
+--- item there, or a weapon that hits at least as hard. Empty it is still a spot to fill
++-- item there, or a weapon with the margin more damage per second. Empty it is still a spot to fill
+ -- for a class that can dual wield.
+ local function offHandIsNoUse(item, state)
+   local off = item.offHand
+   if not off then return false end
+   -- A weapon whose damage could not be read is no answer, not "a shield".
+-  if off.isWeapon or off.dps then return off.dps ~= nil and off.dps >= item.dps end
++  if off.isWeapon or off.dps then return off.dps ~= nil and off.dps >= item.dps * WEAPON_DPS_MARGIN end
+   if off.quality == 0 and off.itemLevel == 0 then return not DUAL_WIELD_CLASSES[state.playerClass] end
+   return true
+ end
+ 
+ -- Is this white weapon worse than the one in the same hand? Compared by damage per
+--- second, one-handers with one-handers and two-handers with two-handers. A rogue keeps
+--- daggers whatever they hit for, since the class's abilities need one.
++-- second with a margin, one-handers with one-handers and two-handers with two-handers.
++-- A rogue keeps daggers whatever they hit for, since the class's abilities need one.
+ local function weaponWorseThanWorn(item, state)
+   if not item.dps or RANGED_SLOTS[item.equipSlot] then return false end
+   if state.playerClass == "ROGUE" and item.subClassID == DAGGER_SUBCLASS_ID then return false end
+   local worn = item.equippedInSlots and item.equippedInSlots[1]
+   if not (worn and worn.dps and worn.equipSlot) then return false end
+   if (worn.equipSlot == TWO_HAND_SLOT) ~= (item.equipSlot == TWO_HAND_SLOT) then return false end
+-  if worn.dps <= item.dps then return false end
++  if worn.dps < item.dps * WEAPON_DPS_MARGIN then return false end
+   if item.equipSlot == "INVTYPE_WEAPON" then return offHandIsNoUse(item, state) end
+   return true
+ end
+diff --git a/tests/entry_spec.lua b/tests/entry_spec.lua
+index 3546e2f..ed530d3 100644
+--- a/tests/entry_spec.lua
++++ b/tests/entry_spec.lua
+@@ -60,6 +60,15 @@ describe("Entry point: walking into or out of a dungeon", function()
+   end)
+ end)
+ 
++describe("Entry point: item data arriving", function()
++  it("rescans when item data the scanner asked for has loaded", function()
++    loadEntry()
++    scans = 0
++    fire("ITEM_DATA_LOAD_RESULT")
++    assert.are.equal(1, scans)
++  end)
++end)
++
+ describe("Entry point: loot events", function()
+   it("does not scan the bags for a window with no items", function()
+     loadEntry()
+diff --git a/tests/makeroom_spec.lua b/tests/makeroom_spec.lua
+index 524b7a4..b6f4a5b 100644
+--- a/tests/makeroom_spec.lua
++++ b/tests/makeroom_spec.lua
+@@ -100,8 +100,8 @@ describe("MakeRoom.IsJunkCandidate", function()
+   end)
+ 
+   it("never offers an item that has a Use effect, gray or not", function()
+-    assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ hasEffect = true })))
+-    assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ quality = 1, hasEffect = true })))
++    assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ canBeUsed = true })))
++    assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ quality = 1, canBeUsed = true })))
+   end)
+ 
+   it("never offers an item you kept or flagged, even with a green mark in the data", function()
+@@ -149,6 +149,23 @@ describe("MakeRoom.IsJunkCandidate", function()
+   it("rejects greens and better", function()
+     assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ quality = 2 })))
+   end)
++
++  -- Same rule as the gray's dot: below level 10 gray gear in a slot you wear nothing in
++  -- may still be worn, so it is not offered for deletion either.
++  it("keeps gray gear for a bare slot below level 10, and offers it from level 10", function()
++    local bare = { { quality = 0, itemLevel = 0 } }
++    local gear = item({ classID = 4, isEquippable = true, equippedInSlots = bare })
++    assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(gear, nil, 5))
++    assert.is_true(MakeSpace.MakeRoom.IsJunkCandidate(gear, nil, 10))
++    local worn = item({ classID = 4, isEquippable = true, equippedInSlots = { { quality = 1, itemLevel = 5 } } })
++    assert.is_true(MakeSpace.MakeRoom.IsJunkCandidate(worn, nil, 5))
++  end)
++
++  it("still offers a gray you marked green, bare slot or not", function()
++    local gear = item({ classID = 4, isEquippable = true, isMarkedGreen = true,
++      equippedInSlots = { { quality = 0, itemLevel = 0 } } })
++    assert.is_true(MakeSpace.MakeRoom.IsJunkCandidate(gear, nil, 5))
++  end)
+ end)
+ 
+ describe("MakeRoom.MarkedResult", function()
+diff --git a/tests/safety_spec.lua b/tests/safety_spec.lua
+index f6e96b0..7b8960f 100644
+--- a/tests/safety_spec.lua
++++ b/tests/safety_spec.lua
+@@ -28,8 +28,8 @@ describe("Safety.Protections", function()
+ 
+   it("protects an item that is not gear but has a Use effect", function()
+     assert.are.equal("use_effect",
+-      MakeSpace.Safety.Protections({ id = 990311, classID = 15, hasEffect = true })[1])
+-    assert.are.equal(0, #MakeSpace.Safety.Protections({ id = 990311, classID = 15, hasEffect = false }))
++      MakeSpace.Safety.Protections({ id = 990311, classID = 15, canBeUsed = true })[1])
++    assert.are.equal(0, #MakeSpace.Safety.Protections({ id = 990311, classID = 15, canBeUsed = false }))
+   end)
+ 
+   it("leaves a quest item with an effect to the quest rules", function()
+diff --git a/tests/scanner_spec.lua b/tests/scanner_spec.lua
+index d66cffc..ac8cccf 100644
+--- a/tests/scanner_spec.lua
++++ b/tests/scanner_spec.lua
+@@ -377,7 +377,7 @@ describe("Scanner: a Use effect that shows up late", function()
+ end)
+ 
+ describe("Scanner: a gray you can use", function()
+-  local line, spell
++  local line, spell, reads, requested
+   local function scan(loading)
+     setUp({ [0] = { { id = 1005 } } }, { [0] = 0 })
+     _G.UIParent = {}
+@@ -389,9 +389,12 @@ describe("Scanner: a gray you can use", function()
+     _G.MakeSpaceSkillTipTextLeft2 = { GetText = function() return line end }
+     _G.CreateFrame = function()
+       return { SetOwner = function() end, ClearLines = function() end,
+-               SetBagItem = function() end, NumLines = function() return 2 end }
++               SetBagItem = function() reads = reads + 1 end, NumLines = function() return 2 end }
+     end
+-    _G.C_Item = { GetItemSpell = function() return spell end }
++    _G.C_Item = {
++      GetItemSpell = function() return spell end,
++      RequestLoadItemDataByID = function(itemID) requested[#requested + 1] = itemID end,
++    }
+     MakeSpace.Scanner.ClearTooltipCache()
+     MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+@@ -400,25 +403,47 @@ describe("Scanner: a gray you can use", function()
+     return result
+   end
+ 
++  local function fresh() reads, requested = 0, {} end
++
+   it("gets no green when the tooltip has a Use line", function()
++    fresh()
+     line, spell = "Use: Summons a cat for 30 sec. (10 Min Cooldown)", nil
+     assert.is_nil(scan().verdict)
+   end)
+ 
+   it("gets no green when the game says the item has a spell, whatever the tooltip says", function()
++    fresh()
+     line, spell = "Summons a cat.", "Summon Cat"
+     assert.is_nil(scan().verdict)
+   end)
+ 
++  it("reads no tooltip at all when the game already says the item has a spell", function()
++    fresh()
++    line, spell = "A cheap figurine.", "Summon Cat"
++    assert.is_nil(scan().verdict)
++    assert.are.equal(0, reads)
++  end)
++
+   it("is green when the tooltip has no Use line and the item has no spell", function()
++    fresh()
+     line, spell = "A cheap figurine.", nil
+     assert.are.equal("green", scan().verdict)
++    assert.are.equal(0, #requested)
+   end)
+ 
+   it("gets no green while the tooltip is still loading", function()
++    fresh()
+     line, spell = "A cheap figurine.", nil
+     assert.is_nil(scan(true).verdict)
+   end)
++
++  it("asks the game to load the item while its tooltip is still loading, once", function()
++    fresh()
++    line, spell = "A cheap figurine.", nil
++    scan(true)
++    assert.are.equal(1, #requested)
++    assert.are.equal(1005, requested[1])
++  end)
+ end)
+ 
+ describe("Scanner: white gear against what you wear", function()
+@@ -475,30 +500,33 @@ describe("Scanner: white gear against what you wear", function()
+   end)
+ 
+   it("calls a white weapon worse than the one in your main hand, and keeps one that hits harder", function()
+-    bagLines = { "White Sword", "One-Hand", "(8.2 damage per second)" }
++    bagLines = { "White Sword", "One-Hand", "(6.0 damage per second)" }
+     wornLines = { [16] = { "Worn Mace", "One-Hand", "(10.5 damage per second)" },
+                   [17] = { "Worn Club", "One-Hand", "(9.1 damage per second)" } }
+     assert.are.equal("green", scan(1400, { [16] = 1401, [17] = 1402 }).verdict)
+     bagLines = { "White Sword", "One-Hand", "(12.4 damage per second)" }
+     assert.is_nil(scan(1400, { [16] = 1401, [17] = 1402 }).verdict)
++    -- a little less is not enough: a slower weapon may still hit harder
++    bagLines = { "White Sword", "One-Hand", "(8.2 damage per second)" }
++    assert.is_nil(scan(1400, { [16] = 1401, [17] = 1402 }).verdict)
+   end)
+ 
+   it("keeps a one-hander that beats the weapon in your off hand", function()
+-    bagLines = { "White Sword", "One-Hand", "(8.2 damage per second)" }
++    bagLines = { "White Sword", "One-Hand", "(6.0 damage per second)" }
+     wornLines = { [16] = { "Worn Mace", "One-Hand", "(10.5 damage per second)" },
+                   [17] = { "Worn Club", "One-Hand", "(6.0 damage per second)" } }
+     assert.is_nil(scan(1400, { [16] = 1401, [17] = 1402 }).verdict)
+   end)
+ 
+   it("keeps a one-hander when the weapon in your off hand cannot be read", function()
+-    bagLines = { "White Sword", "One-Hand", "(8.2 damage per second)" }
++    bagLines = { "White Sword", "One-Hand", "(6.0 damage per second)" }
+     wornLines = { [16] = { "Worn Mace", "One-Hand", "(10.5 damage per second)" },
+                   [17] = { "Worn Club", "One-Hand" } }
+     assert.is_nil(scan(1400, { [16] = 1401, [17] = 1402 }, "Priest").verdict)
+   end)
+ 
+   it("lets a class that cannot dual wield have an empty off hand", function()
+-    bagLines = { "White Sword", "One-Hand", "(8.2 damage per second)" }
++    bagLines = { "White Sword", "One-Hand", "(6.0 damage per second)" }
+     wornLines = { [16] = { "Worn Mace", "One-Hand", "(10.5 damage per second)" } }
+     assert.are.equal("green", scan(1400, { [16] = 1401 }, "Priest").verdict)
+     assert.is_nil(scan(1400, { [16] = 1401 }, "Warrior").verdict)
+diff --git a/tests/verdict_spec.lua b/tests/verdict_spec.lua
+index 12fbd77..46e8378 100644
+--- a/tests/verdict_spec.lua
++++ b/tests/verdict_spec.lua
+@@ -1174,7 +1174,7 @@ describe("White gear against what you wear, by its numbers", function()
+ 
+   local function sword(overrides)
+     local item = { id = 1201, quality = 1, isEquippable = true, classID = 2, subClassID = 7,
+-      equipSlot = "INVTYPE_WEAPON", itemLevel = 12, isBound = false, dps = 8.2,
++      equipSlot = "INVTYPE_WEAPON", itemLevel = 12, isBound = false, dps = 6,
+       equippedInSlots = { { quality = 1, itemLevel = 12, dps = 10.5, subClassID = 0, equipSlot = "INVTYPE_WEAPON" } },
+       offHand = { quality = 2, itemLevel = 12 } }
+     for key, value in pairs(overrides or {}) do item[key] = value end
+@@ -1207,12 +1207,20 @@ describe("White gear against what you wear, by its numbers", function()
+     assert.is_nil(evaluate(armor({ hasEffect = true })))
+   end)
+ 
+-  it("weapon: green when it has less damage per second than the weapon in the same hand", function()
++  it("weapon: green when the weapon in the same hand has well more damage per second", function()
+     local verdict, reason = MakeSpace.Verdict.Evaluate(sword(), state)
+     assert.are.equal("green", verdict)
+     assert.are.equal("Worse than your equipped gear", reason)
+   end)
+ 
++  -- A slow weapon with less damage per second can still hit harder, which matters for
++  -- the abilities that strike once. A flat margin keeps the near calls silent.
++  it("weapon: the worn one must have at least half again the damage per second", function()
++    assert.are.equal("green", evaluate(sword({ dps = 7 })))   -- 10.5 is exactly 1.5 times 7
++    assert.is_nil(evaluate(sword({ dps = 7.5 })))
++    assert.is_nil(evaluate(sword({ dps = 8.2 })))
++  end)
++
+   it("weapon: silent when it hits harder or the numbers are unknown", function()
+     assert.is_nil(evaluate(sword({ dps = 12 })))
+     assert.is_nil(evaluate(sword({ dps = 10.5 })))
+@@ -1236,6 +1244,8 @@ describe("White gear against what you wear, by its numbers", function()
+     assert.is_nil(evaluate(better))
+     local worse = sword({ offHand = { quality = 1, itemLevel = 5, dps = 9, isWeapon = true } })
+     assert.are.equal("green", evaluate(worse))
++    -- close is not enough: the off hand must have half again as much too
++    assert.is_nil(evaluate(sword({ offHand = { quality = 1, itemLevel = 5, dps = 8, isWeapon = true } })))
+   end)
+ 
+   it("weapon: an off-hand weapon whose damage could not be read keeps the one-hander", function()
+@@ -1377,6 +1387,36 @@ describe("Mage scrolls", function()
+       assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1 }), stateFor("WARRIOR"))))
+     end)
+   end)
++
++  it("does not say what the auction pays, the price line does", function()
++    withScrolls(function()
++      for _, class in ipairs({ "MAGE", "WARRIOR" }) do
++        local _, reason = MakeSpace.Verdict.Evaluate(scroll(), stateFor(class))
++        assert.is_nil(reason:find("auction", 1, true))
++      end
++    end)
++  end)
++
++  -- A scroll the list does not have yet, such as one added in a later patch: the
++  -- untranslated ones all carry an all-capitals scrambled name.
++  it("recognises an untranslated scroll by its all-capitals name, listed or not", function()
++    withScrolls(function()
++      local unlisted = scroll({ id = 1, name = "Scroll: LOWER PING WHOMEVER" })
++      local verdict, _, _, _, rule = MakeSpace.Verdict.Evaluate(unlisted, stateFor("WARRIOR"))
++      assert.are.equal("yellow", verdict)
++      assert.are.equal("mage_scroll", rule)
++    end)
++  end)
++
++  it("does not take a translated scroll, another consumable or a quest item for one", function()
++    withScrolls(function()
++      local state = stateFor("WARRIOR")
++      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, name = "Scroll: Create Mana Gem" }), state)))
++      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, name = "Scroll of Agility" }), state)))
++      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, subClassID = 1, name = "Scroll: ABC DEF" }), state)))
++      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, classID = 12, name = "Scroll: ABC DEF" }), state)))
++    end)
++  end)
+ end)
+ 
+ describe("Verdict.FormatMoney", function()
+@@ -1429,12 +1469,12 @@ describe("Gray items by vendor value", function()
+   end)
+ 
+   it("a gray with a Use effect gets no green: it may still do something", function()
+-    local verdict = MakeSpace.Verdict.Evaluate(gray({ hasEffect = true }), stateAtLevel(30))
++    local verdict = MakeSpace.Verdict.Evaluate(gray({ canBeUsed = true }), stateAtLevel(30))
+     assert.is_nil(verdict)
+   end)
+ 
+   it("a gray with a Use effect and no vendor value gets no green either", function()
+-    local verdict = MakeSpace.Verdict.Evaluate(gray({ hasEffect = true, sellPrice = 0 }), stateAtLevel(30))
++    local verdict = MakeSpace.Verdict.Evaluate(gray({ canBeUsed = true, sellPrice = 0 }), stateAtLevel(30))
+     assert.is_nil(verdict)
+   end)
+ 

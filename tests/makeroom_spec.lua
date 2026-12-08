@@ -99,6 +99,11 @@ describe("MakeRoom.IsJunkCandidate", function()
     assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ quality = 3, isMarkedGreen = true, sellPrice = 0 })))
   end)
 
+  it("never offers an item that has a Use effect, gray or not", function()
+    assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ hasEffect = true })))
+    assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ quality = 1, hasEffect = true })))
+  end)
+
   it("never offers an item you kept or flagged, even with a green mark in the data", function()
     assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ isKept = true, isMarkedGreen = true })))
     assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ isFlagged = true })))

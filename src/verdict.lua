@@ -596,9 +596,23 @@ end
 -- a yellow warning instead, and the scanner keeps only the cheapest gray's dot,
 -- so that warning only shows when no cheaper gray is green. Anything a quest or
 -- recipe still lists is left alone.
+-- Below this level gray gear in a slot you wear nothing in is still an upgrade: a new
+-- character may well wear it, so it is not called junk.
+local NAKED_SLOT_LEVEL = 10
+
+local function fillsAnEmptySlot(item)
+  for _, worn in ipairs(item.equippedInSlots or {}) do
+    if worn.quality == 0 and worn.itemLevel == 0 then return true end
+  end
+  return false
+end
+
 local function evaluatePoorQuality(item, state)
   if item.quality ~= POOR_QUALITY then return nil end
   if item.questItemQuestIDs then return nil end
+  if item.isEquippable and (state.level or 1) < NAKED_SLOT_LEVEL and fillsAnEmptySlot(item) then
+    return nil
+  end
   if MakeSpace.Data.ReagentProfessions
       and MakeSpace.Data.ReagentProfessions[item.id] then
     return nil
@@ -1119,6 +1133,16 @@ local function evaluateUselessStatScroll(item, state)
   return yellow("no_use_stat", CLASS_PLURALS[state.playerClass], "Intellect")
 end
 
+-- The untranslated scrolls a Mage deciphers (data/mage_scrolls.lua). They drop all over
+-- the world and sell on the auction house, so each is a hint with the price beside it.
+-- Nothing in an item's fields marks them, hence the list.
+local function evaluateMageScroll(item, state)
+  local scrolls = MakeSpace.Data and MakeSpace.Data.MageScrolls
+  if not (scrolls and scrolls[item.id]) then return nil end
+  if wantedByQuest(item, state) then return nil end
+  return yellow("mage_scroll", state.playerClass == "MAGE")
+end
+
 -- The tiers of the healing and mana potions and of the bandages
 -- (data/consumable_tiers.lua), looked up by item ID.
 local tierIndex, tierIndexFor
@@ -1365,30 +1389,81 @@ local function evaluateUnusableAmmo(item, state)
       MakeSpace.Data.AmmoClasses and MakeSpace.Data.AmmoClasses[item.subClassID], state)
 end
 
--- A white piece of armor you have already out-geared: every slot it fits holds
--- something better than white and at least as high in item level. An empty slot,
--- or gear the game has not loaded (equippedInSlots nil), means no verdict. Weapons
--- are left out: which one you want depends on proficiencies and class.
+-- White gear you have already out-geared: armor that what you wear matches or beats in
+-- armor value, or a weapon that hits for less than the one in the same hand. An empty
+-- slot, or gear the game has not loaded (equippedInSlots nil), means no verdict.
 local MISC_ARMOR_SUBCLASS_ID = 0 -- rings, necks, trinkets and the like: no armor value
+
+-- Classes that can wear a weapon in each hand, so an empty off hand may still be filled.
+local DUAL_WIELD_CLASSES = { WARRIOR = true, ROGUE = true, HUNTER = true, SHAMAN = true }
+local DAGGER_SUBCLASS_ID = 15
+local TWO_HAND_SLOT = "INVTYPE_2HWEAPON"
+-- Bows, guns, crossbows, wands and thrown weapons: a class uses one kind, so a worse one
+-- of another kind is not a spare.
+local RANGED_SLOTS = { INVTYPE_RANGED = true, INVTYPE_RANGEDRIGHT = true, INVTYPE_THROWN = true }
+
+-- Is this white piece of armor no better than what you wear? Armor is all a white has,
+-- so what you wear must have at least as much in every slot it fits, whatever its quality
+-- (a gray with more armor still beats it). An amount the game did not give is no answer.
+local function armorNoBetterThanWorn(item, equipped)
+  if not item.armor then return false end
+  for i = 1, #equipped do
+    if not equipped[i].armor or equipped[i].armor < item.armor then return false end
+  end
+  return true
+end
+
+-- Is the off hand no use for this one-hander? It is when you wear a shield or a held
+-- item there, or a weapon that hits at least as hard. Empty it is still a spot to fill
+-- for a class that can dual wield.
+local function offHandIsNoUse(item, state)
+  local off = item.offHand
+  if not off then return false end
+  if off.dps then return off.dps >= item.dps end
+  if off.quality == 0 and off.itemLevel == 0 then return not DUAL_WIELD_CLASSES[state.playerClass] end
+  return true
+end
+
+-- Is this white weapon worse than the one in the same hand? Compared by damage per
+-- second, one-handers with one-handers and two-handers with two-handers. A rogue keeps
+-- daggers whatever they hit for, since the class's abilities need one.
+local function weaponWorseThanWorn(item, state)
+  if not item.dps or RANGED_SLOTS[item.equipSlot] then return false end
+  if state.playerClass == "ROGUE" and item.subClassID == DAGGER_SUBCLASS_ID then return false end
+  local worn = item.equippedInSlots and item.equippedInSlots[1]
+  if not (worn and worn.dps and worn.equipSlot) then return false end
+  if (worn.equipSlot == TWO_HAND_SLOT) ~= (item.equipSlot == TWO_HAND_SLOT) then return false end
+  if worn.dps <= item.dps then return false end
+  if item.equipSlot == "INVTYPE_WEAPON" then return offHandIsNoUse(item, state) end
+  return true
+end
 
 local function evaluateOutgearedWhite(item, state)
   if item.quality ~= COMMON_QUALITY then return nil end
-  if not item.isEquippable or item.classID ~= ARMOR_CLASS_ID then return nil end
+  if not item.isEquippable or item.hasEffect then return nil end
+  if item.classID ~= ARMOR_CLASS_ID and item.classID ~= WEAPON_CLASS_ID then return nil end
   -- "A white has no stats, only armor" holds for cloth to plate and shields. A
-  -- white ring, neck or trinket is there for what it does, so it is not
-  -- compared; neither is anything with an effect.
-  if item.subClassID == MISC_ARMOR_SUBCLASS_ID or item.hasEffect then return nil end
+  -- white ring, neck or trinket is there for what it does, so it is not compared.
+  if item.classID == ARMOR_CLASS_ID and item.subClassID == MISC_ARMOR_SUBCLASS_ID then return nil end
 
   local equipped = item.equippedInSlots
   if not equipped or #equipped == 0 then return nil end
 
-  -- A white has no stats, only armor, so any green or better in the same slot
-  -- beats it whatever the item levels. The exception is gear you cannot wear
-  -- yet: that is something to grow into, not something you have outgrown.
+  -- Gear you cannot wear yet is something to grow into, not something you have
+  -- outgrown.
   if item.reqLevel and state and state.level and item.reqLevel > state.level then
     return nil
   end
 
+  if item.classID == WEAPON_CLASS_ID then
+    if weaponWorseThanWorn(item, state) then return green("worse_than_equipped") end
+    return nil
+  end
+
+  if armorNoBetterThanWorn(item, equipped) then return green("worse_than_equipped") end
+
+  -- Without the numbers: any green or better in the same slot beats a white, whatever
+  -- the item levels.
   for i = 1, #equipped do
     if equipped[i].quality < UNCOMMON_QUALITY then return nil end
   end
@@ -1497,7 +1572,10 @@ end
 
 local function evaluateSellAtVendor(item, state)
   local check = checkSellAtVendor(item, state)
-  if check and check.settled and not check.passes and Auction.IsTradeable(item) then
+  -- A price borrowed from another version only keeps a green away. Quoting it as this
+  -- item's auction price would be wrong by as much as the versions differ.
+  if check and check.settled and not check.passes and Auction.IsTradeable(item)
+      and check.source ~= "versions" then
     return yellow("auction_it", Auction.PriceNote(item, check.ceiling, check.source), check.source == "live")
   end
   if not (check and check.passes) then return nil end
@@ -1545,6 +1623,16 @@ local function ruleApplies(rule, consumable)
   return (rule.scope == "consumable") == consumable
 end
 
+-- An item that only matters in the dungeon it drops in (data/dungeon_items.lua) and
+-- drops again next run: green once you are outside. Inside it, or when the game did not
+-- say where you are, it says nothing.
+local function evaluateDungeonItem(item, state)
+  local entry = MakeSpace.Data and MakeSpace.Data.DungeonItems and MakeSpace.Data.DungeonItems[item.id]
+  if not entry or type(state.instanceID) ~= "number" then return nil end
+  if state.instanceID == entry.instance then return nil end
+  return green("dungeon_item", entry.where)
+end
+
 local RULES = {
   { name = "unwearable_white",   evaluate = evaluateUnwearableWhite, checksAuction = true },
   { name = "unusable_weapon",    evaluate = evaluateUnusableWeapon, checksAuction = true },
@@ -1554,6 +1642,9 @@ local RULES = {
     overrides = { essential_item = true } },
   { name = "level_gap",          evaluate = evaluateLevelGap },
   { name = "outgeared_white",    evaluate = evaluateOutgearedWhite, checksAuction = true },
+  -- A quest lists it, but it is the dungeon's own: the quest protections are lifted.
+  { name = "dungeon_item",       evaluate = evaluateDungeonItem,
+    overrides = { quest_item = true, open_quest_item = true } },
   { name = "quest_starter_done", evaluate = evaluateCompletedQuestStarter, checksAuction = true,
     overrides = { quest_item = true } },
   { name = "quest_objective_done", evaluate = evaluateQuestObjective, checksAuction = true,
@@ -1579,6 +1670,8 @@ local RULES = {
   { name = "mana_consumable",    evaluate = evaluateManaConsumable, scope = "consumable",
     showsAuctionPrice = true, steadyPricesOnly = true },
   { name = "useless_stat_scroll", evaluate = evaluateUselessStatScroll, scope = "consumable",
+    showsAuctionPrice = true, steadyPricesOnly = true },
+  { name = "mage_scroll",        evaluate = evaluateMageScroll, scope = "consumable",
     showsAuctionPrice = true, steadyPricesOnly = true },
   { name = "outleveled_consumable", evaluate = evaluateOutleveledConsumable, scope = "consumable",
     showsAuctionPrice = true },
