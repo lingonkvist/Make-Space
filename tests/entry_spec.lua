@@ -2,7 +2,7 @@
 -- cost a full bag scan, and one with items must still get one.
 
 local handlers, scans, lootUpdates, hasLoot, planActive, opened, bagsShown, vendorSteps
-local setupSteps, liveCleared, scannerCleared, bagAddonRefreshes
+local setupSteps, liveCleared, bagAddonRefreshes
 
 local function loadEntry()
   scans, lootUpdates, hasLoot, vendorSteps = 0, 0, false, {}
@@ -20,7 +20,7 @@ local function loadEntry()
   _G.CloseAllBags = nil
   _G.ContainerFrameCombinedBags = { IsShown = function() return bagsShown end }
   _G.MakeSpaceDB = nil
-  setupSteps, liveCleared, scannerCleared, bagAddonRefreshes = {}, 0, 0, 0
+  setupSteps, liveCleared, bagAddonRefreshes = {}, 0, 0
   _G.MakeSpace = {
     Bags = {},
     Settings = { Init = function() setupSteps[#setupSteps + 1] = "init" end },
@@ -29,7 +29,6 @@ local function loadEntry()
     Scanner = {
       ScanAll = function() scans = scans + 1; vendorSteps[#vendorSteps + 1] = "scan" end,
       SetVendorOpen = function(open) vendorSteps[#vendorSteps + 1] = "scanner:" .. tostring(open) end,
-      ClearCache = function() scannerCleared = scannerCleared + 1 end,
       HasLoot = function() return hasLoot end,
       RefreshLoot = function() end,
       ClearLoot = function() hasLoot = false end,
@@ -49,13 +48,12 @@ local frameStandIn = { RegisterEvent = function() end, UnregisterEvent = functio
 local function fire(event, ...) handlers(frameStandIn, event, ...) end
 
 describe("Entry point: walking into or out of a dungeon", function()
-  it("rescans without clearing the cache, since the place is part of the cache key", function()
+  it("rescans when you walk into or out of a dungeon", function()
     loadEntry()
     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
-      scans, scannerCleared = 0, 0
+      scans = 0
       fire(event)
       assert.are.equal(1, scans, event)
-      assert.are.equal(0, scannerCleared, event)
     end
   end)
 end)
@@ -231,7 +229,6 @@ describe("Entry point: settings", function()
     local before = scans
     _G.MakeSpace.Settings.onChange("priceSource")
     assert.are.equal(1, liveCleared)
-    assert.are.equal(1, scannerCleared)
     assert.are.equal(before + 1, scans)
   end)
 
@@ -240,7 +237,6 @@ describe("Entry point: settings", function()
     fire("ADDON_LOADED", "MakeSpace")
     _G.MakeSpace.Settings.onChange("showYellow")
     assert.are.equal(0, liveCleared)
-    assert.are.equal(1, scannerCleared)
   end)
 
   it("does nothing for the tooltip settings: tooltips are read when shown", function()
@@ -250,7 +246,6 @@ describe("Entry point: settings", function()
     _G.MakeSpace.Settings.onChange("tooltipVerdict")
     _G.MakeSpace.Settings.onChange("tooltipUses")
     assert.are.equal(before, scans)
-    assert.are.equal(0, scannerCleared)
     assert.are.equal(0, bagAddonRefreshes)
   end)
 

@@ -396,7 +396,6 @@ describe("Scanner: a gray you can use", function()
       RequestLoadItemDataByID = function(itemID) requested[#requested + 1] = itemID end,
     }
     MakeSpace.Scanner.ClearTooltipCache()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     local result = MakeSpace.Scanner.GetResult(0, 1)
     _G.RETRIEVING_ITEM_INFO, _G.MakeSpaceSkillTipTextLeft1, _G.C_Item = nil, nil, nil
@@ -474,7 +473,6 @@ describe("Scanner: white gear against what you wear", function()
                NumLines = function() return #current end }
     end
     MakeSpace.Scanner.ClearTooltipCache()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     return MakeSpace.Scanner.GetResult(0, 1)
   end
@@ -538,7 +536,6 @@ describe("Scanner: an item that only matters inside its dungeon", function()
     setUp({ [0] = { { id = 12534 } } }, { [0] = 0 })
     MakeSpace.Data.DungeonItems = { [12534] = { where = "Lower Blackrock Spire" } }
     _G.GetInstanceInfo = function() return "Name", instanceType, 1, "Normal", 5, 0, false, 229 end
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     local result = MakeSpace.Scanner.GetResult(0, 1)
     MakeSpace.Data.DungeonItems = nil
@@ -565,7 +562,6 @@ describe("Scanner: an item that only matters inside its dungeon", function()
   it("says nothing when the game has no instance call", function()
     setUp({ [0] = { { id = 12534 } } }, { [0] = 0 })
     MakeSpace.Data.DungeonItems = { [12534] = { where = "Lower Blackrock Spire" } }
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     local result = MakeSpace.Scanner.GetResult(0, 1)
     MakeSpace.Data.DungeonItems = nil
@@ -593,7 +589,6 @@ describe("Scanner: a drink whose effect line shows up late", function()
                SetBagItem = function() end, NumLines = function() return 2 end }
     end
     MakeSpace.Scanner.ClearTooltipCache()
-    MakeSpace.Scanner.ClearCache()
   end
   local function resultNow()
     MakeSpace.Scanner.ScanAll()
@@ -639,7 +634,6 @@ describe("Scanner: a recipe you already know", function()
                SetBagItem = function() end, NumLines = function() return 2 end }
     end
     MakeSpace.Scanner.ClearTooltipCache()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     return MakeSpace.Scanner.GetResult(0, 1)
   end
@@ -662,7 +656,6 @@ describe("Scanner: a recipe you already know", function()
     assert.is_truthy(scan(true).verdict ~= "green")
     line = "Already known"
     MakeSpace.Scanner.ForgetKnownRecipes()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     assert.are.equal("green", MakeSpace.Scanner.GetResult(0, 1).verdict)
   end)
@@ -683,7 +676,6 @@ describe("Scanner: a finished quest item that you can use", function()
                SetBagItem = function() end, NumLines = function() return 2 end }
     end
     MakeSpace.Scanner.ClearTooltipCache()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     local result = MakeSpace.Scanner.GetResult(0, 1)
     MakeSpace.Data.QuestItems, MakeSpace.Data.QuestInfo = {}, {}
@@ -717,7 +709,6 @@ describe("Scanner: a finished quest item that you can use", function()
                SetBagItem = function() end, NumLines = function() return 2 end }
     end
     MakeSpace.Scanner.ClearTooltipCache()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     result = MakeSpace.Scanner.GetResult(0, 1)
     MakeSpace.Data.QuestItems, MakeSpace.Data.QuestInfo = {}, {}
@@ -735,7 +726,6 @@ describe("Scanner: gear in an equipment set", function()
       GetItemIDs = function(setID) return sets[setID] or {} end,
     }
     MakeSpace.Scanner.ForgetEquipmentSets()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     return MakeSpace.Scanner.GetResult(0, 1)
   end
@@ -755,7 +745,6 @@ describe("Scanner: gear in an equipment set", function()
     assert.is_nil(scan().verdict)
     sets = { [7] = { [5] = 400 } }
     MakeSpace.Scanner.ForgetEquipmentSets()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     assert.are.equal("green", MakeSpace.Scanner.GetResult(0, 1).verdict)
   end)
@@ -778,7 +767,6 @@ describe("Scanner: gear in an equipment set", function()
       end,
     }
     MakeSpace.Scanner.ForgetEquipmentSets()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     assert.is_nil(MakeSpace.Scanner.GetResult(0, 1).verdict)
   end)
@@ -791,7 +779,6 @@ describe("Scanner: gear in an equipment set", function()
       GetItemIDs = function() return {} end,
     }
     MakeSpace.Scanner.ForgetEquipmentSets()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     assert.are.equal(1, asked)
   end)
@@ -801,12 +788,10 @@ describe("Scanner: gear in an equipment set", function()
     setUp({ [0] = { { id = 300 } } }, { [0] = 0 })
     _G.C_EquipmentSet = nil
     MakeSpace.Scanner.ForgetEquipmentSets()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     assert.are.equal("green", MakeSpace.Scanner.GetResult(0, 1).verdict)
     _G.C_EquipmentSet = { GetEquipmentSetIDs = function() error("not on this client") end }
     MakeSpace.Scanner.ForgetEquipmentSets()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     assert.are.equal("green", MakeSpace.Scanner.GetResult(0, 1).verdict)
     _G.C_EquipmentSet = nil
@@ -822,14 +807,12 @@ describe("Scanner: a quest item for the other faction", function()
     savedInfo = MakeSpace.Data.QuestInfo
     MakeSpace.Data.QuestItems = { [1003] = { 77 } }
     MakeSpace.Data.QuestInfo = { [77] = { 1, 1, "Bounty", "A" } }
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     local result = MakeSpace.Scanner.GetResult(0, 1)
     assert.are.equal("yellow", result.verdict)
     assert.are.equal("Only used by Alliance quests", result.reason)
     -- the same item for an Alliance player is just a quest item in progress
     _G.UnitFactionGroup = function() return "Alliance" end
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     assert.is_truthy(MakeSpace.Scanner.GetResult(0, 1).reason ~= "Only used by Alliance quests")
     MakeSpace.Data.QuestItems, MakeSpace.Data.QuestInfo = savedItems, savedInfo
@@ -1040,7 +1023,6 @@ describe("Scanner: professions", function()
   it("holds back profession-based greens when a Skills header is collapsed", function()
     setUp({ [0] = {} }, {})
     _G.GetSkillLineInfo = function() return "Professions", true, false end
-    MakeSpace.Scanner.ClearCache()
     local explained = MakeSpace.Scanner.Explain(100)
     assert.is_false(explained.professionsKnown)
   end)
@@ -1052,7 +1034,6 @@ describe("Scanner: repeatable quests", function()
     _G.C_QuestLog.IsQuestFlaggedCompleted = function() return true end
     MakeSpace.Data.QuestItems = { [500] = { 55 } }
     MakeSpace.Data.RepeatableQuests = repeatable and { [55] = true } or nil
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
   end
 
@@ -1083,7 +1064,6 @@ describe("Scanner: low level gear that could be an upgrade", function()
       if slot == 5 then return wornChest end
       return nil
     end
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     return MakeSpace.Scanner.GetResult(0, 1)
   end
@@ -1112,7 +1092,6 @@ describe("Scanner: the bank", function()
     local layout = { [0] = carried }
     for bag, cells in pairs(bank) do layout[bag] = cells end
     setUp(layout, {})
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
   end
 
@@ -1303,7 +1282,6 @@ describe("Scanner: deleting while the loot window is open", function()
     -- the loot still has no room because the stack there is full.
     bags[0][1] = false
     freeByBag[0] = 1
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     assert.is_nil(MakeSpace.Scanner.GetResult(0, 1))
     assert.are.equal(false, MakeSpace.Scanner.MakeRoomSummary().active) -- one free slot now fits the loot
@@ -1507,7 +1485,6 @@ describe("Scanner: tooltip reads are kept", function()
     giveCountingTooltip("Requires Alchemy (225)")
     firstLine = "Recipe: Something"
     MakeSpace.Scanner.ScanAll()
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     assert.are.equal(1, tipReads)
   end)
@@ -1542,14 +1519,13 @@ describe("Scanner: settings that change what is judged", function()
       return judge(item, state)
     end
     withSettings({ cheapIsSafe = false }, function() MakeSpace.Scanner.ScanAll() end)
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     MakeSpace.Verdict.Judge = judge
     assert.are.equal(false, seen[1])
     assert.are.equal(true, seen[2])
   end)
 
-  it("judges again when the setting changes, without anyone clearing the cache", function()
+  it("judges every item on every scan, so a changed setting shows at once", function()
     setUp({ [0] = { { id = 300 } } }, {})
     local judged = 0
     local judge = MakeSpace.Verdict.Judge
@@ -1559,10 +1535,9 @@ describe("Scanner: settings that change what is judged", function()
     end
     MakeSpace.Scanner.ScanAll()
     MakeSpace.Scanner.ScanAll()
-    assert.are.equal(1, judged) -- same setting: the cached verdict is reused
     withSettings({ cheapIsSafe = false }, function() MakeSpace.Scanner.ScanAll() end)
     MakeSpace.Verdict.Judge = judge
-    assert.are.equal(2, judged)
+    assert.are.equal(3, judged)
   end)
 
   it("makes no plan for the loot when the make-room setting is off", function()
@@ -1575,8 +1550,42 @@ describe("Scanner: settings that change what is judged", function()
       assert.are.equal(0, #MakeSpace.Scanner.PlannedDeletes())
       assert.is_nil(MakeSpace.Scanner.GetResult(0, 2).glow)
     end)
-    MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     assert.is_true(MakeSpace.Scanner.MakeRoomSummary().active) -- on again: the plan is back
+  end)
+end)
+
+describe("Scanner: verdicts follow the player, with nothing to clear", function()
+  -- Nothing is remembered between scans, so a change in what the verdict reads can never
+  -- leave an old answer behind, whatever it is.
+  it("changes a gray's verdict when the level rises, with nothing cleared in between", function()
+    -- Odd Trinket sells for 5s: real money for a level 20, next to nothing at 60.
+    setUp({ [0] = { { id = 600 } } }, { [0] = 0 })
+    _G.UnitLevel = function() return 20 end
+    MakeSpace.Scanner.ScanAll()
+    assert.are.equal("yellow", MakeSpace.Scanner.GetResult(0, 1).verdict)
+    _G.UnitLevel = function() return 60 end
+    MakeSpace.Scanner.ScanAll()
+    local verdict = MakeSpace.Scanner.GetResult(0, 1).verdict
+    _G.UnitLevel = function() return 20 end -- the specs after this one share the client stand-in
+    assert.are.equal("green", verdict)
+  end)
+end)
+
+describe("Scanner: how long a scan takes", function()
+  it("reports the time of the last scan in milliseconds, when the client has a clock", function()
+    setUp({ [0] = { { id = 300 } } }, { [0] = 0 })
+    local now = 1000
+    _G.debugprofilestop = function() now = now + 7.5 return now end
+    MakeSpace.Scanner.ScanAll()
+    _G.debugprofilestop = nil
+    assert.are.equal(7.5, MakeSpace.Scanner.LastScanMilliseconds())
+  end)
+
+  it("says nothing without a clock", function()
+    setUp({ [0] = { { id = 300 } } }, { [0] = 0 })
+    _G.debugprofilestop = nil
+    MakeSpace.Scanner.ScanAll()
+    assert.is_nil(MakeSpace.Scanner.LastScanMilliseconds())
   end)
 end)

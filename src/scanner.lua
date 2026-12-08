@@ -10,10 +10,8 @@
 MakeSpace = MakeSpace or {}
 MakeSpace.Scanner = {}
 
--- Verdict cache: keyed by itemID
--- Stores { verdict = "green"/"yellow"/nil, reason = "..." }
--- Survives across scans, cleared when player state changes.
-local verdictCache = {}
+-- How long the last scan took, when the client has a clock (debugprofilestop).
+local lastScanMilliseconds
 
 -- Slot results: keyed by "bag:slot" string
 -- Rebuilt on every scan. The overlay reads this.
@@ -887,84 +885,6 @@ local function gatherItem(bag, slot, state)
   return item
 end
 
---- Build a short string key from the player's profession set.
--- Sorted so the key is stable regardless of iteration order.
--- @param state table  Player state from getPlayerState()
--- @return string      e.g. "164,171" for Blacksmithing+Alchemy
-local function professionCacheKey(state)
-  local parts = {}
-  for name in pairs(state.professionNames or {}) do
-    parts[#parts + 1] = name .. "=" .. tostring(state.professionRanks and state.professionRanks[name])
-      .. (state.professionIdle and state.professionIdle[name] and "!"
-          or state.professionSettling and state.professionSettling[name] and "~" or "")
-  end
-  table.sort(parts)
-  local key = table.concat(parts, ",")
-  if state.professionsKnown == false then key = key .. "?" end
-  return key
-end
-
---- Part of the cache key for the off-hand weapon a one-hander is compared against.
-local function offHandKey(item)
-  local off = item.offHand
-  if not off then return "-" end
-  return off.quality .. "/" .. off.itemLevel .. "/" .. tostring(off.dps)
-end
-
---- Part of the cache key for the gear the item is compared against.
-local function equippedKey(item)
-  if not item.equippedInSlots then return "-" end
-  local parts = {}
-  for _, worn in ipairs(item.equippedInSlots) do
-    parts[#parts + 1] = worn.quality .. "/" .. worn.itemLevel .. "/" .. tostring(worn.armor)
-        .. "/" .. tostring(worn.dps) .. "/" .. tostring(worn.equipSlot)
-  end
-  return table.concat(parts, ",")
-end
-
---- Evaluate one item through the verdict cache. The key holds every field the verdict
--- reads (the bound state, since one itemID can be both soulbound and not; the
--- profession set, which vendor reagent verdicts depend on). Add any new one to it.
-local function evaluateCached(item, state, profKey)
-  local cacheKey = item.id
-      .. ":" .. tostring(item.isBound)
-      .. ":" .. tostring(item.classID)
-      .. ":" .. tostring(item.startsQuestCompleted)
-      .. ":" .. tostring(item.allQuestObjectivesCompleted)
-      .. ":" .. tostring(item.onOpenQuest)
-      .. ":" .. tostring(item.isKept)
-      .. ":" .. tostring(item.inEquipmentSet)
-      .. ":" .. tostring(item.isFlagged)
-      .. ":" .. tostring(item.isMarkedGreen)
-      .. ":" .. tostring(item.count)
-      .. ":" .. tostring(item.hasLoot)
-      .. ":" .. tostring(item.requiredSkill) .. ":" .. tostring(item.recipeKnown) .. ":" .. tostring(item.restoresHealthOrMana) .. ":" .. tostring(item.givesBuff)
-      .. ":" .. tostring(item.givesStats) .. ":" .. tostring(item.levelLimited)
-      .. ":" .. tostring(item.restoresManaOnly)
-      .. ":" .. tostring(item.hasEffect) .. ":" .. tostring(item.canBeUsed)
-      .. ":" .. tostring(item.armor) .. ":" .. tostring(item.dps) .. ":" .. offHandKey(item)
-      .. ":" .. tostring(item.healAmount) .. ":" .. tostring(item.healAmount and state.maxHealth and math.floor(state.maxHealth / 250))
-      .. ":" .. tostring(state.bestBandageID)
-      .. ":" .. tostring(item.betterInBags)
-      .. ":" .. equippedKey(item)
-      .. ":" .. tostring(item.bonusKey)
-      .. ":" .. tostring(item.livePrice) .. ":" .. tostring(item.liveAge) .. ":" .. tostring(item.liveSteady)
-      .. ":" .. tostring(item.stalePrice)
-      .. ":" .. tostring(state.priceAgeDays)
-      .. ":" .. tostring(state.cheapIsSafe)
-      .. ":" .. tostring(state.instanceType)
-      .. ":" .. tostring(item.isLocked and state.canPickLocks)
-      .. ":" .. profKey
-  local cached = verdictCache[cacheKey]
-  if cached then return cached end
-
-  -- Judge says whether a vendor would take the green (the overlay pulses it at a
-  -- vendor, the tooltip says "Safe to vendor"). A green you marked yourself is
-  -- never offered to a vendor, so the result is kept as Judge made it.
-  local result = MakeSpace.Verdict.Judge(item, state)
-  verdictCache[cacheKey] = result
-  return result
-end
 
 -- How many gray items may show a green dot at once (the cheapest ones).
 local MAX_POOR_QUALITY_DOTS = 1
@@ -1153,7 +1073,6 @@ end
 local function scanAllSlots()
   equipmentSetsThisScan = nil -- ask the client again, once, for this scan
   local state = getPlayerState()
-  local profKey = professionCacheKey(state)
 
   -- Clear slot results, we're rebuilding from scratch
   slotResults = {}
@@ -1180,7 +1099,7 @@ local function scanAllSlots()
 
       if item and not carried then
         -- Banked on purpose, maybe for an alt: see Verdict.ForBank.
-        local result = MakeSpace.Verdict.ForBank(evaluateCached(item, state, profKey),
+        local result = MakeSpace.Verdict.ForBank(MakeSpace.Verdict.Judge(item, state),
             MakeSpace.Bags.IsWarbandBank(bag))
         slotResults[key] = result
         if result and result.tag == MakeSpace.Verdict.POOR_QUALITY_TAG then
@@ -1191,7 +1110,7 @@ local function scanAllSlots()
         if maxStack > 1 and (item.count or 1) < maxStack then
           stackRoom[item.id] = (stackRoom[item.id] or 0) + maxStack - (item.count or 1)
         end
-        local result = evaluateCached(item, state, profKey)
+        local result = MakeSpace.Verdict.Judge(item, state)
         slotResults[key] = result
         junkCandidates[#junkCandidates + 1] = {
           key = key, bag = bag, slot = slot, item = item, general = generalFree and true or false,
@@ -1224,7 +1143,10 @@ local function signatureOf(result)
 end
 
 function MakeSpace.Scanner.ScanAll()
+  local clock = _G.debugprofilestop
+  local started = clock and clock()
   scanAllSlots()
+  lastScanMilliseconds = started and (clock() - started) or nil
   local signature, changed = {}, false
   for key, result in pairs(slotResults) do
     local sig = signatureOf(result)
@@ -1236,6 +1158,11 @@ function MakeSpace.Scanner.ScanAll()
   end
   lastSignature = signature
   resultsChanged = changed
+end
+
+--- How long the last scan took, in milliseconds, or nil when it was not timed.
+function MakeSpace.Scanner.LastScanMilliseconds()
+  return lastScanMilliseconds
 end
 
 --- What MakeSpace thinks your professions are, for /makespace report.
@@ -1503,14 +1430,9 @@ function MakeSpace.Scanner.DefaultVerdict(bag, slot)
   return judged and judged.verdict or nil
 end
 
---- Clear the verdict cache. Call when player state changes.
-function MakeSpace.Scanner.ClearCache()
-  verdictCache = {}
-end
-
---- Forget what was read from item tooltips. Not part of ClearCache: quests,
--- skills and equipment change often and none of them change what an item's
--- tooltip says, so clearing it there would only bring the cost back.
+--- Forget what was read from item tooltips. Skills, quests and equipment change often and
+-- none of them change what an item's tooltip says, so clearing it there would only bring
+-- the cost back.
 function MakeSpace.Scanner.ClearTooltipCache()
   tooltipFacts = {}
   requestedItemData = {}
@@ -1645,7 +1567,7 @@ end
 function MakeSpace.Scanner.EvaluateItem(itemID, opensForLoot, link)
   local item, state = lootItem(itemID, link, opensForLoot)
   if not item then return nil end
-  return evaluateCached(item, state, professionCacheKey(state))
+  return MakeSpace.Verdict.Judge(item, state)
 end
 
 --- Everything the verdict rules see for one item, for /makespace why.
@@ -1676,7 +1598,7 @@ function MakeSpace.Scanner.Explain(itemID)
     item = item,
     fromBag = fromBag,
     professionsKnown = state.professionsKnown,
-    result = evaluateCached(item, state, professionCacheKey(state)),
+    result = MakeSpace.Verdict.Judge(item, state),
     trace = MakeSpace.Verdict.Trace(item, state),
     protections = MakeSpace.Safety.Protections(item),
     faction = state.faction,

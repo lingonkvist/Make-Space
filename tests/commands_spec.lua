@@ -216,7 +216,7 @@ describe("Commands: one list of setup facts for status and report", function()
     local keys = {}
     for _, fact in ipairs(MakeSpace.Commands.SetupFacts()) do keys[fact.key] = true end
     for _, key in ipairs({ "bagUIs", "bagsScanned", "professionState", "dots", "data", "auctionPrices",
-        "livePrices", "settings", "safetyChecks", "marks" }) do
+        "livePrices", "settings", "safetyChecks", "marks", "scanTime" }) do
       assert.is_truthy(keys[key], key)
     end
   end)

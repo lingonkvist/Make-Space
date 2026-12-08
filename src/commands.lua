@@ -60,7 +60,6 @@ local function lookupItemLinkByName(name)
 end
 
 local function refreshDots()
-  MakeSpace.Scanner.ClearCache()
   MakeSpace.Scanner.ScanAll()
   MakeSpace.Overlay.UpdateAll()
 end
@@ -97,6 +96,11 @@ function MakeSpace.Commands.SetupFacts()
     { key = "dots", label = "Scanned items", read = function()
       local counts = MakeSpace.Scanner.Counts()
       return counts.items .. " (" .. counts.green .. " green, " .. counts.yellow .. " yellow)"
+    end },
+    { key = "scanTime", label = "Last scan", read = function()
+      local ms = MakeSpace.Scanner.LastScanMilliseconds()
+      if not ms then return "not timed" end
+      return string.format("%.1f ms for %d items", ms, MakeSpace.Scanner.Counts().items)
     end },
     { key = "data", label = "Data", read = function()
       return sizeOf(MakeSpace.Data.QuestItems) .. " quest items, "

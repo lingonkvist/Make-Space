@@ -1340,82 +1340,69 @@ describe("Dungeon items that drop again", function()
 end)
 
 describe("Mage scrolls", function()
-  local SCROLL = 281015
+  -- The untranslated scrolls carry a scrambled name in capitals and nothing else that
+  -- marks them, so the name is what is read.
   local function scroll(overrides)
-    local item = { id = SCROLL, classID = 0, subClassID = 4, quality = 1, count = 1, sellPrice = 15 }
+    local item = { id = 281015, name = "Scroll: DOST OREM", classID = 0, subClassID = 4, quality = 1,
+      count = 1, sellPrice = 15 }
     for k, v in pairs(overrides or {}) do item[k] = v end
     return item
   end
   local function stateFor(class)
     return { level = 30, playerClass = class, professionNames = {}, professionSkillLines = {} }
   end
-  local function withScrolls(fn)
-    local saved = MakeSpace.Data.MageScrolls
-    MakeSpace.Data.MageScrolls = { [SCROLL] = "Scroll: DOST OREM" }
-    fn()
-    MakeSpace.Data.MageScrolls = saved
-  end
 
   it("is a yellow hint for a class that cannot read it, saying who uses it", function()
-    withScrolls(function()
-      local verdict, reason, _, _, rule, heading = MakeSpace.Verdict.Evaluate(scroll(), stateFor("WARRIOR"))
-      assert.are.equal("yellow", verdict)
-      assert.are.equal("mage_scroll", rule)
-      assert.are.equal("Mage scroll", heading.title)
-      assert.is_truthy(reason:find("Mages", 1, true))
-    end)
+    local verdict, reason, _, _, rule, heading = MakeSpace.Verdict.Evaluate(scroll(), stateFor("WARRIOR"))
+    assert.are.equal("yellow", verdict)
+    assert.are.equal("mage_scroll", rule)
+    assert.are.equal("Mage scroll", heading.title)
+    assert.is_truthy(reason:find("Mages", 1, true))
   end)
 
   it("is a yellow hint for a Mage too, who can decipher it", function()
-    withScrolls(function()
-      local verdict, _, _, _, rule, heading = MakeSpace.Verdict.Evaluate(scroll(), stateFor("MAGE"))
-      assert.are.equal("yellow", verdict)
-      assert.are.equal("mage_scroll", rule)
-      assert.is_truthy(heading.detail:find("Comprehension", 1, true))
-    end)
+    local verdict, _, _, _, rule, heading = MakeSpace.Verdict.Evaluate(scroll(), stateFor("MAGE"))
+    assert.are.equal("yellow", verdict)
+    assert.are.equal("mage_scroll", rule)
+    assert.is_truthy(heading.detail:find("Comprehension", 1, true))
   end)
 
   it("is never a green, however little it is worth", function()
-    withScrolls(function()
-      local verdict = MakeSpace.Verdict.Evaluate(scroll({ sellPrice = 0 }), stateFor("WARRIOR"))
-      assert.are.equal("yellow", verdict)
-    end)
-  end)
-
-  it("leaves other scrolls and consumables alone", function()
-    withScrolls(function()
-      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1 }), stateFor("WARRIOR"))))
-    end)
+    assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(scroll({ sellPrice = 0 }), stateFor("WARRIOR"))))
   end)
 
   it("does not say what the auction pays, the price line does", function()
-    withScrolls(function()
-      for _, class in ipairs({ "MAGE", "WARRIOR" }) do
-        local _, reason = MakeSpace.Verdict.Evaluate(scroll(), stateFor(class))
-        assert.is_nil(reason:find("auction", 1, true))
-      end
-    end)
+    for _, class in ipairs({ "MAGE", "WARRIOR" }) do
+      local _, reason = MakeSpace.Verdict.Evaluate(scroll(), stateFor(class))
+      assert.is_nil(reason:find("auction", 1, true))
+    end
   end)
 
-  -- A scroll the list does not have yet, such as one added in a later patch: the
-  -- untranslated ones all carry an all-capitals scrambled name.
-  it("recognises an untranslated scroll by its all-capitals name, listed or not", function()
-    withScrolls(function()
-      local unlisted = scroll({ id = 1, name = "Scroll: LOWER PING WHOMEVER" })
-      local verdict, _, _, _, rule = MakeSpace.Verdict.Evaluate(unlisted, stateFor("WARRIOR"))
-      assert.are.equal("yellow", verdict)
-      assert.are.equal("mage_scroll", rule)
-    end)
+  -- Every undeciphered scroll in the game's item tables when this was written (build
+  -- 1.60.1.71037). A name the rule misses is a scroll that gets no hint.
+  it("recognises every untranslated scroll the game had in build 1.60.1", function()
+    local names = {
+      "Scroll: KWYJIBO", "Scroll: WUBBA WUBBA", "Scroll: CWAL", "Scroll: CHAP BALK WELLES",
+      "Scroll: LOWER PING WHOMEVER", "Scroll: VOCE WELL", "Scroll: OMIT KESA", "Scroll: STHENIC LUNATE",
+      "Scroll: UPDOG", "Scroll: TOPAZ YORAK", "Scroll: PEATCHY ATTAX", "Scroll: SHOOBEEDOOP",
+      "Scroll: THAW WORDS", "Scroll: DOST OREM", "Scroll: FORGOT HOOF THUD", "Scroll: KEEP CLEF FOCI",
+      "Scroll: RARE SERVICHI RADAR",
+    }
+    assert.are.equal(17, #names)
+    for _, name in ipairs(names) do
+      local verdict, _, _, _, rule = MakeSpace.Verdict.Evaluate(scroll({ name = name }), stateFor("WARRIOR"))
+      assert.are.equal("yellow", verdict, name)
+      assert.are.equal("mage_scroll", rule, name)
+    end
   end)
 
   it("does not take a translated scroll, another consumable or a quest item for one", function()
-    withScrolls(function()
-      local state = stateFor("WARRIOR")
-      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, name = "Scroll: Create Mana Gem" }), state)))
-      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, name = "Scroll of Agility" }), state)))
-      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, subClassID = 1, name = "Scroll: ABC DEF" }), state)))
-      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, classID = 12, name = "Scroll: ABC DEF" }), state)))
-    end)
+    local state = stateFor("WARRIOR")
+    assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ name = "Scroll: Create Mana Gem" }), state)))
+    assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ name = "Scroll of Agility" }), state)))
+    assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ subClassID = 1, name = "Scroll: ABC DEF" }), state)))
+    assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ classID = 12, name = "Scroll: ABC DEF" }), state)))
+    assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ name = false }), state)))
   end)
 end)
 

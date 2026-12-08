@@ -61,19 +61,14 @@ local function hookAuctionatorPrices()
   end
 end
 
-local function invalidateAndRescan()
-  MakeSpace.Scanner.ClearCache()
-  rescanAll()
-end
-
 -- A new level changes what is outdated. The client can still report the old
 -- level for a moment after the event, so the bags are scanned once more after
 -- a short wait.
 local LEVEL_UP_RESCAN_DELAY_SECONDS = 2
 local function onPlayerLevelUp()
-  invalidateAndRescan()
+  rescanAll()
   if not (C_Timer and C_Timer.After) then return end
-  C_Timer.After(LEVEL_UP_RESCAN_DELAY_SECONDS, invalidateAndRescan)
+  C_Timer.After(LEVEL_UP_RESCAN_DELAY_SECONDS, rescanAll)
 end
 
 -- Loot window: read it, work out what is worth a slot, repaint. LOOT_SLOT_CLEARED
@@ -149,7 +144,7 @@ local TOOLTIP_SETTINGS = { tooltipVerdict = true, tooltipUses = true }
 local function onSettingChanged(key)
   if TOOLTIP_SETTINGS[key] then return end
   if key == "priceSource" then MakeSpace.Live.ClearCache() end
-  invalidateAndRescan()
+  rescanAll()
   -- What is drawn may have changed with the scan results the same (yellow dots
   -- off), and Baganator only redraws a button it is asked to.
   MakeSpace.Overlay.RefreshBagAddons()
@@ -262,21 +257,21 @@ local EVENT_HANDLERS = {
   GET_ITEM_INFO_RECEIVED = rescanSoon,
   ITEM_DATA_LOAD_RESULT  = rescanSoon,
   PLAYER_LEVEL_UP        = onPlayerLevelUp,
-  QUEST_TURNED_IN        = invalidateAndRescan,
-  QUEST_ACCEPTED         = invalidateAndRescan,
-  QUEST_REMOVED          = invalidateAndRescan,
-  SKILL_LINES_CHANGED    = invalidateAndRescan,
+  QUEST_TURNED_IN        = rescanAll,
+  QUEST_ACCEPTED         = rescanAll,
+  QUEST_REMOVED          = rescanAll,
+  SKILL_LINES_CHANGED    = rescanAll,
   SPELLS_CHANGED         = function(self)
     -- Learning a recipe changes what every copy of it in the bags says.
     MakeSpace.Scanner.ForgetKnownRecipes()
-    invalidateAndRescan(self)
+    rescanAll()
   end,
-  PLAYER_EQUIPMENT_CHANGED = invalidateAndRescan,
+  PLAYER_EQUIPMENT_CHANGED = rescanAll,
   PLAYER_ENTERING_WORLD  = rescanSoon,
   ZONE_CHANGED_NEW_AREA  = rescanSoon,
   EQUIPMENT_SETS_CHANGED = function(self)
     MakeSpace.Scanner.ForgetEquipmentSets()
-    invalidateAndRescan(self)
+    rescanAll()
   end,
   LOOT_OPENED            = onLootOpened,
   LOOT_SLOT_CLEARED      = onLootChanged,

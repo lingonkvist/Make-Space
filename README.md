@@ -42,7 +42,7 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
 - **Outleveled consumables:** food, drink, potions, elixirs, flasks and stat scrolls that need a level 10 or more below yours (16 from level 55). Food, drink and stat scrolls only when your bags hold a better one you can use. Potions say which to use instead: `Best for you: Major Healing Potion (level 45)`. Items with their own level limit, non-stat elixirs and food with an effect are left alone. A quest you could still take that wants the item is named under the hint.
 - Bandages that heal under 20% of your health (`Heals 9% of your health`), with your best known bandage named when you have one.
 - Mana potions, drinks and Intellect scrolls for classes that cannot use them.
-- Mage scrolls (`Scroll: DOST OREM` and the rest; a new one is caught by its all-capitals name), with what the auction pays when it is known. A Mage deciphers them with Comprehension.
+- Mage scrolls (`Scroll: DOST OREM` and the rest, found by their all-capitals names), with what the auction pays when it is known. A Mage deciphers them with Comprehension.
 - Dropped crafting materials that none of your professions use (once both primary slots are taken; not for Cooking, First Aid or Fishing materials).
 - Quest starters whose quest you finished, when something may still want them later: `Later quests may want it`. Items a quest only hands out are green as before.
 - Quest items for the other faction only.
@@ -147,7 +147,7 @@ See `DESIGN.md` for the principles, the invariants and the ideas we turned down,
 - `src/verdict.lua` decides and is pure. Use `Verdict.Judge` (named answer); `Evaluate` returns the same by position.
 - `src/notes.lua` holds the wording of every yellow (reason, title, detail). `src/safety.lua` holds the protections that veto a green. `src/bank.lua` turns a verdict into what the bank shows.
 - `src/auction.lua` joins the live price, the snapshot and the curves in `src/curves.lua`. A new price rule goes there, a new per-kind setting in `curves.lua`.
-- `src/scanner.lua` is the only module that reads the game and caches verdicts. Add any new verdict input to its cache key.
+- `src/scanner.lua` is the only module that reads the game. It judges every item again on every scan, so a new verdict input needs no other bookkeeping.
 - `src/overlay.lua` paints dots and glows, `src/tooltip.lua` adds hover text, `src/makeroom.lua` plans the deletes (pure), `src/lootbutton.lua` is the delete button.
 - `tools/` rebuilds the data in `data/` (auction prices, reagent professions, weapon skills, locked items, consumable tiers, library books, quest availability) and the textures. Most scripts have a `--selftest`, which CI runs.
 - Release: bump `## Version` in `MakeSpace.toc`, tag, and let the packager build it.

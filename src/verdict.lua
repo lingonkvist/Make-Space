@@ -1140,11 +1140,11 @@ local function evaluateUselessStatScroll(item, state)
   return yellow("no_use_stat", CLASS_PLURALS[state.playerClass], "Intellect")
 end
 
--- The untranslated scrolls a Mage deciphers (data/mage_scrolls.lua). They drop all over
--- the world and sell on the auction house, so each is a hint with the price beside it.
--- Nothing in an item's fields marks them, hence the list. One the list has not got yet
--- is still caught by its name: the untranslated ones are "Scroll:" and a scrambled name
--- in capitals.
+-- The untranslated scrolls a Mage deciphers. They drop all over the world and sell on the
+-- auction house, so each is a hint with the price beside it. Nothing in an item's fields
+-- marks them but the name: "Scroll:" and a scrambled name in capitals, so a scroll added
+-- in a later patch is caught without a list to keep up to date. A client in another
+-- language that names them differently gets no hint, which is the quiet way to be wrong.
 local SCROLL_SUBCLASS_ID = 4
 local function looksLikeMageScroll(item)
   return item.classID == 0 and item.subClassID == SCROLL_SUBCLASS_ID
@@ -1152,8 +1152,7 @@ local function looksLikeMageScroll(item)
 end
 
 local function evaluateMageScroll(item, state)
-  local scrolls = MakeSpace.Data and MakeSpace.Data.MageScrolls
-  if not ((scrolls and scrolls[item.id]) or looksLikeMageScroll(item)) then return nil end
+  if not looksLikeMageScroll(item) then return nil end
   if wantedByQuest(item, state) then return nil end
   return yellow("mage_scroll", state.playerClass == "MAGE")
 end
@@ -1779,8 +1778,7 @@ local function runRule(rule, item, state)
     local hinted = type(heading) == "table" and heading.hintsAuction == true
     if notWorth and rule.worthlessIsGreen and greensForCheapStacks(state)
         and (hinted or not rule.worthlessOnlyForAuctionHints) then
-      local value = Auction.SlotValueIfKnown(item, state)
-      if value and value <= worthLittleCopper(state)
+      if costsNextToNothing(item, state)
           and not MakeSpace.Safety.Blocker(item, rule.worthlessOverrides or WORTHLESS_OVERRIDES) then
         local ceiling, source = Auction.CeilingFor(item)
         -- Say what the hint was ("Outleveled reagent, worth very little"), so the

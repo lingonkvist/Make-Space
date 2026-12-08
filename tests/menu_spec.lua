@@ -106,7 +106,7 @@ describe("Item menu frame", function()
     _G.C_Item = { GetItemInfo = function() return "Linen Cloth" end }
     local set = {}
     MakeSpace.Scanner = { DefaultVerdict = function() return "green" end,
-      ClearCache = function() end, ScanAll = function() end }
+      ScanAll = function() end }
     MakeSpace.Overlay = { UpdateAll = function() end }
     MakeSpace.Overrides = { Get = function() return nil end,
       Set = function(id, mark, name) set.id, set.mark, set.name = id, mark, name end }

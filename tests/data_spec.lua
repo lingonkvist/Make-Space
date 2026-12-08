@@ -9,7 +9,7 @@ local DATA_FILES = {
   "reagent_professions", "reagent_chains", "vendor_reagents", "class_reagents",
   "quest_items", "mana_consumables", "protected_items", "auction_prices_us_alliance", "auction_prices_us_horde",
   "auction_prices_eu_alliance", "auction_prices_eu_horde", "library_books", "quest_availability", "consumable_tiers",
-  "weapon_skills", "locked_items", "read_only_items", "mage_scrolls", "dungeon_items",
+  "weapon_skills", "locked_items", "read_only_items", "dungeon_items",
 }
 for _, file in ipairs(DATA_FILES) do
   dofile("data/" .. file .. ".lua")
@@ -46,7 +46,6 @@ describe("Data files: sizes", function()
     assert.is_truthy(count(Data.VendorReagents) >= 10)
     assert.is_truthy(count(Data.ClassReagents) >= 5)
     assert.is_truthy(count(Data.ManaOnlyConsumables) >= 5)
-    assert.is_truthy(count(Data.MageScrolls) >= 10)
     assert.is_truthy(count(Data.DungeonItems) >= 1)
     assert.is_truthy(count(Data.LibraryBooks) >= 30)
     for _, market in ipairs(markets()) do
@@ -56,11 +55,7 @@ describe("Data files: sizes", function()
 end)
 
 describe("Data files: shape", function()
-  it("mage scrolls are item IDs with a name, and a dungeon item names where it drops", function()
-    for id, name in pairs(Data.MageScrolls) do
-      assert.are.equal("number", type(id))
-      assert.is_truthy(name:find("^Scroll: "), name)
-    end
+  it("a dungeon item names where it drops", function()
     for id, entry in pairs(Data.DungeonItems) do
       assert.are.equal("number", type(id))
       assert.are.equal("string", type(entry.where))
