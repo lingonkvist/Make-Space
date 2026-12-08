@@ -163,9 +163,9 @@ local NOTES = {
     -- A Mage reads it with Comprehension. Anyone else can only sell it, and the price line
     -- that follows says what it fetches.
     if isMage then
-      return "Mages decipher it, the auction may pay", "Mage scroll", "Decipher it with Comprehension"
+      return "Mages decipher it", "Mage scroll", "Decipher it with Comprehension"
     end
-    return "Only Mages can decipher it, the auction may pay", "Mage scroll", "Only Mages can read it"
+    return "Only Mages can decipher it", "Mage scroll", "Only Mages can read it"
   end,
   no_mana = function(who)
     -- The item's own name says "Mana", so the heading only has to say it is no use to you.

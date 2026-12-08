@@ -188,12 +188,13 @@ local function settingValue(key)
   return MakeSpace.Settings.Get(key)
 end
 
---- Which instance you stand in: the 8th value GetInstanceInfo gives (0 in the open
--- world). nil when the client has no such call, so nothing depends on a guess.
-local function currentInstanceID()
+--- What kind of place you stand in: the 2nd value GetInstanceInfo gives, "none" in the
+-- open world and "party", "raid", "pvp" and so on inside an instance. nil when the client
+-- has no such call, so nothing depends on a guess.
+local function currentInstanceType()
   if not GetInstanceInfo then return nil end
-  local ok, _, _, _, _, _, _, _, instanceID = pcall(GetInstanceInfo)
-  if ok and type(instanceID) == "number" then return instanceID end
+  local ok, _, instanceType = pcall(GetInstanceInfo)
+  if ok and type(instanceType) == "string" then return instanceType end
   return nil
 end
 
@@ -260,7 +261,7 @@ local function getPlayerState()
     professionSource = professionSource,
     bestBandageID = bestBandageID,
     cheapIsSafe = settingValue("cheapIsSafe"),
-    instanceID = currentInstanceID(),
+    instanceType = currentInstanceType(),
   }
 end
 
@@ -747,21 +748,38 @@ local function readHasEffectOrUnread(bag, slot)
   return found
 end
 
---- Whether an item that is not gear can be used: a Use line in its tooltip, or a spell
--- the game attaches to it. A tooltip the client has not filled in yet counts as "yes",
+-- Does the game attach a spell to this item? A yes is final and needs no tooltip. A no
+-- may only mean the data has not arrived, so it settles nothing by itself.
+local function itemHasSpell(link, itemID)
+  local getSpell = (_G.C_Item and _G.C_Item.GetItemSpell) or _G.GetItemSpell
+  if not (getSpell and (link or itemID)) then return false end
+  local ok, spellName, spellID = pcall(getSpell, link or itemID)
+  return (ok and (spellName or spellID)) and true or false
+end
+
+-- Items the game has been asked to load, so each is asked once. A tooltip that has not
+-- filled in is waiting for exactly this; ITEM_DATA_LOAD_RESULT then triggers a rescan.
+local requestedItemData = {}
+
+local function askForItemData(itemID)
+  local request = _G.C_Item and _G.C_Item.RequestLoadItemDataByID
+  if not (request and itemID) or requestedItemData[itemID] then return end
+  requestedItemData[itemID] = true
+  pcall(request, itemID)
+end
+
+--- Whether an item that is not gear can be used: a spell the game attaches to it, or a
+-- Use line in its tooltip. A tooltip the client has not filled in yet counts as "yes",
 -- so no green is shown that a later scan would take back. Outside the game there is no
 -- tooltip to read and the answer is "no".
 local function readCanBeUsed(bag, slot, link, itemID)
-  local found = readHasEffect(bag, slot)
-  if not found then
-    local getSpell = (_G.C_Item and _G.C_Item.GetItemSpell) or _G.GetItemSpell
-    if getSpell and (link or itemID) then
-      local ok, spellName, spellID = pcall(getSpell, link or itemID)
-      if ok and (spellName or spellID) then found = true end
-    end
+  if itemHasSpell(link, itemID) then return true end
+  if readHasEffect(bag, slot) then return true end
+  if CreateFrame and UIParent and not tooltipIsFilledIn() then
+    askForItemData(itemID)
+    return true
   end
-  if not found and CreateFrame and UIParent and not tooltipIsFilledIn() then return true end
-  return found
+  return false
 end
 
 -- A "found nothing" answer can be early: the client fills in an item's spell lines
@@ -806,10 +824,11 @@ local function addGearNumbers(item, bag, slot)
     if not link then
       item.offHand = { quality = 0, itemLevel = 0 }
     else
-      local _, _, quality, itemLevel = getItemInfo(link)
+      local _, _, quality, itemLevel, _, _, _, _, _, _, _, offClassID = getItemInfo(link)
       if quality and itemLevel then
         local _, dps = readTooltipOnce("gear", readGearNumbers, WORN, OFF_HAND_SLOT, link)
-        item.offHand = { quality = quality, itemLevel = itemLevel, dps = dps }
+        item.offHand = { quality = quality, itemLevel = itemLevel, dps = dps,
+          isWeapon = offClassID == WEAPON_CLASS_ID }
       end
     end
   end
@@ -844,7 +863,7 @@ local function gatherItem(bag, slot, state)
   -- check protects as a whole (bags, gems, ammo, recipes, keys) need no reading.
   if item and not item.isEquippable and item.classID ~= QUEST_CLASS_ID
       and not USE_READ_SKIPPED_CLASSES[item.classID] then
-    item.hasEffect = readTooltipOnce("canUse", function(b, s) return readCanBeUsed(b, s, item.link, item.id) end,
+    item.canBeUsed = readTooltipOnce("canUse", function(b, s) return readCanBeUsed(b, s, item.link, item.id) end,
       bag, slot, item.link, true)
   end
   -- White gear is judged by its numbers against what you wear: armor for armor, damage
@@ -922,7 +941,7 @@ local function evaluateCached(item, state, profKey)
       .. ":" .. tostring(item.requiredSkill) .. ":" .. tostring(item.recipeKnown) .. ":" .. tostring(item.restoresHealthOrMana) .. ":" .. tostring(item.givesBuff)
       .. ":" .. tostring(item.givesStats) .. ":" .. tostring(item.levelLimited)
       .. ":" .. tostring(item.restoresManaOnly)
-      .. ":" .. tostring(item.hasEffect)
+      .. ":" .. tostring(item.hasEffect) .. ":" .. tostring(item.canBeUsed)
       .. ":" .. tostring(item.armor) .. ":" .. tostring(item.dps) .. ":" .. offHandKey(item)
       .. ":" .. tostring(item.healAmount) .. ":" .. tostring(item.healAmount and state.maxHealth and math.floor(state.maxHealth / 250))
       .. ":" .. tostring(state.bestBandageID)
@@ -933,7 +952,7 @@ local function evaluateCached(item, state, profKey)
       .. ":" .. tostring(item.stalePrice)
       .. ":" .. tostring(state.priceAgeDays)
       .. ":" .. tostring(state.cheapIsSafe)
-      .. ":" .. tostring(state.instanceID)
+      .. ":" .. tostring(state.instanceType)
       .. ":" .. tostring(item.isLocked and state.canPickLocks)
       .. ":" .. profKey
   local cached = verdictCache[cacheKey]
@@ -1076,7 +1095,7 @@ local function summarizeBags(junkCandidates)
 end
 
 -- Making room for loot runs last, on the final results.
-local function planMakeRoom(junkCandidates, stackRoom, freeSlots)
+local function planMakeRoom(junkCandidates, stackRoom, freeSlots, level)
   lootPlan = { take = {}, deletes = {}, active = false }
   lastFreeSlots, lastJunkCount = freeSlots, 0
   lastCheapestJunk = nil
@@ -1086,7 +1105,7 @@ local function planMakeRoom(junkCandidates, stackRoom, freeSlots)
 
   local junkEntries = {}
   for _, candidate in ipairs(junkCandidates) do
-    if candidate.general and MakeSpace.MakeRoom.IsJunkCandidate(candidate.item, slotResults[candidate.key]) then
+    if candidate.general and MakeSpace.MakeRoom.IsJunkCandidate(candidate.item, slotResults[candidate.key], level) then
       -- Ranked by what it would fetch, so a gray-looking item that sells well
       -- at auction is not the one offered for deletion.
       junkEntries[#junkEntries + 1] = {
@@ -1191,7 +1210,7 @@ local function scanAllSlots()
   showBagGrays(poorQuality)
   thinGrays(poorQualityBank)
   summarizeBags(junkCandidates)
-  planMakeRoom(junkCandidates, stackRoom, freeSlots)
+  planMakeRoom(junkCandidates, stackRoom, freeSlots, state.level)
 end
 
 -- Bag addons only need telling when something MakeSpace would draw changed, so
@@ -1494,6 +1513,7 @@ end
 -- tooltip says, so clearing it there would only bring the cost back.
 function MakeSpace.Scanner.ClearTooltipCache()
   tooltipFacts = {}
+  requestedItemData = {}
 end
 
 --- Forget only which recipes were read as known. Learning one changes the tooltip of

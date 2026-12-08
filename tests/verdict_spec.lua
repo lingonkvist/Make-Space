@@ -1174,7 +1174,7 @@ describe("White gear against what you wear, by its numbers", function()
 
   local function sword(overrides)
     local item = { id = 1201, quality = 1, isEquippable = true, classID = 2, subClassID = 7,
-      equipSlot = "INVTYPE_WEAPON", itemLevel = 12, isBound = false, dps = 8.2,
+      equipSlot = "INVTYPE_WEAPON", itemLevel = 12, isBound = false, dps = 6,
       equippedInSlots = { { quality = 1, itemLevel = 12, dps = 10.5, subClassID = 0, equipSlot = "INVTYPE_WEAPON" } },
       offHand = { quality = 2, itemLevel = 12 } }
     for key, value in pairs(overrides or {}) do item[key] = value end
@@ -1207,10 +1207,18 @@ describe("White gear against what you wear, by its numbers", function()
     assert.is_nil(evaluate(armor({ hasEffect = true })))
   end)
 
-  it("weapon: green when it has less damage per second than the weapon in the same hand", function()
+  it("weapon: green when the weapon in the same hand has well more damage per second", function()
     local verdict, reason = MakeSpace.Verdict.Evaluate(sword(), state)
     assert.are.equal("green", verdict)
     assert.are.equal("Worse than your equipped gear", reason)
+  end)
+
+  -- A slow weapon with less damage per second can still hit harder, which matters for
+  -- the abilities that strike once. A flat margin keeps the near calls silent.
+  it("weapon: the worn one must have at least half again the damage per second", function()
+    assert.are.equal("green", evaluate(sword({ dps = 7 })))   -- 10.5 is exactly 1.5 times 7
+    assert.is_nil(evaluate(sword({ dps = 7.5 })))
+    assert.is_nil(evaluate(sword({ dps = 8.2 })))
   end)
 
   it("weapon: silent when it hits harder or the numbers are unknown", function()
@@ -1232,10 +1240,16 @@ describe("White gear against what you wear, by its numbers", function()
   end)
 
   it("weapon: a one-hander that beats your off-hand weapon may be the off-hand", function()
-    local better = sword({ offHand = { quality = 1, itemLevel = 5, dps = 6 } })
+    local better = sword({ offHand = { quality = 1, itemLevel = 5, dps = 6, isWeapon = true } })
     assert.is_nil(evaluate(better))
-    local worse = sword({ offHand = { quality = 1, itemLevel = 5, dps = 9 } })
+    local worse = sword({ offHand = { quality = 1, itemLevel = 5, dps = 9, isWeapon = true } })
     assert.are.equal("green", evaluate(worse))
+    -- close is not enough: the off hand must have half again as much too
+    assert.is_nil(evaluate(sword({ offHand = { quality = 1, itemLevel = 5, dps = 8, isWeapon = true } })))
+  end)
+
+  it("weapon: an off-hand weapon whose damage could not be read keeps the one-hander", function()
+    assert.is_nil(evaluate(sword({ offHand = { quality = 1, itemLevel = 5, isWeapon = true } })))
   end)
 
   it("weapon: an empty off hand keeps a one-hander when the class can dual wield", function()
@@ -1278,30 +1292,31 @@ describe("Dungeon items that drop again", function()
     for k, v in pairs(overrides or {}) do item[k] = v end
     return item
   end
-  local function stateIn(instanceID)
-    return { level = 55, playerClass = "WARRIOR", instanceID = instanceID,
+  local function stateIn(instanceType)
+    return { level = 55, playerClass = "WARRIOR", instanceType = instanceType,
       professionNames = {}, professionSkillLines = {} }
   end
   local function withData(fn)
     local saved = MakeSpace.Data.DungeonItems
-    MakeSpace.Data.DungeonItems = { [HEAD] = { instance = 229, where = "Lower Blackrock Spire" } }
+    MakeSpace.Data.DungeonItems = { [HEAD] = { where = "Lower Blackrock Spire" } }
     fn()
     MakeSpace.Data.DungeonItems = saved
   end
 
-  it("is green anywhere but in its dungeon, whatever quest still lists it", function()
+  it("is green out in the world, whatever quest still lists it", function()
     withData(function()
-      local verdict, reason, _, _, rule = MakeSpace.Verdict.Evaluate(head(), stateIn(0))
+      local verdict, reason, _, _, rule = MakeSpace.Verdict.Evaluate(head(), stateIn("none"))
       assert.are.equal("green", verdict)
       assert.are.equal("dungeon_item", rule)
       assert.are.equal("Drops again in Lower Blackrock Spire", reason)
-      assert.are.equal("green", (MakeSpace.Verdict.Evaluate(head(), stateIn(36))))
     end)
   end)
 
-  it("says nothing inside its dungeon, where it is still needed", function()
+  it("says nothing inside any instance, so a dungeon id that is wrong cannot make a wrong green", function()
     withData(function()
-      assert.is_nil((MakeSpace.Verdict.Evaluate(head(), stateIn(229))))
+      for _, kind in ipairs({ "party", "raid", "pvp", "arena", "scenario" }) do
+        assert.is_nil((MakeSpace.Verdict.Evaluate(head(), stateIn(kind))), kind)
+      end
     end)
   end)
 
@@ -1313,13 +1328,13 @@ describe("Dungeon items that drop again", function()
 
   it("leaves an item that is not on the list alone", function()
     withData(function()
-      assert.is_nil((MakeSpace.Verdict.Evaluate(head({ id = 99999 }), stateIn(0))))
+      assert.is_nil((MakeSpace.Verdict.Evaluate(head({ id = 99999 }), stateIn("none"))))
     end)
   end)
 
   it("still obeys a Keep mark", function()
     withData(function()
-      assert.is_nil((MakeSpace.Verdict.Evaluate(head({ isKept = true }), stateIn(0))))
+      assert.is_nil((MakeSpace.Verdict.Evaluate(head({ isKept = true }), stateIn("none"))))
     end)
   end)
 end)
@@ -1370,6 +1385,36 @@ describe("Mage scrolls", function()
   it("leaves other scrolls and consumables alone", function()
     withScrolls(function()
       assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1 }), stateFor("WARRIOR"))))
+    end)
+  end)
+
+  it("does not say what the auction pays, the price line does", function()
+    withScrolls(function()
+      for _, class in ipairs({ "MAGE", "WARRIOR" }) do
+        local _, reason = MakeSpace.Verdict.Evaluate(scroll(), stateFor(class))
+        assert.is_nil(reason:find("auction", 1, true))
+      end
+    end)
+  end)
+
+  -- A scroll the list does not have yet, such as one added in a later patch: the
+  -- untranslated ones all carry an all-capitals scrambled name.
+  it("recognises an untranslated scroll by its all-capitals name, listed or not", function()
+    withScrolls(function()
+      local unlisted = scroll({ id = 1, name = "Scroll: LOWER PING WHOMEVER" })
+      local verdict, _, _, _, rule = MakeSpace.Verdict.Evaluate(unlisted, stateFor("WARRIOR"))
+      assert.are.equal("yellow", verdict)
+      assert.are.equal("mage_scroll", rule)
+    end)
+  end)
+
+  it("does not take a translated scroll, another consumable or a quest item for one", function()
+    withScrolls(function()
+      local state = stateFor("WARRIOR")
+      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, name = "Scroll: Create Mana Gem" }), state)))
+      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, name = "Scroll of Agility" }), state)))
+      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, subClassID = 1, name = "Scroll: ABC DEF" }), state)))
+      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, classID = 12, name = "Scroll: ABC DEF" }), state)))
     end)
   end)
 end)
@@ -1424,12 +1469,12 @@ describe("Gray items by vendor value", function()
   end)
 
   it("a gray with a Use effect gets no green: it may still do something", function()
-    local verdict = MakeSpace.Verdict.Evaluate(gray({ hasEffect = true }), stateAtLevel(30))
+    local verdict = MakeSpace.Verdict.Evaluate(gray({ canBeUsed = true }), stateAtLevel(30))
     assert.is_nil(verdict)
   end)
 
   it("a gray with a Use effect and no vendor value gets no green either", function()
-    local verdict = MakeSpace.Verdict.Evaluate(gray({ hasEffect = true, sellPrice = 0 }), stateAtLevel(30))
+    local verdict = MakeSpace.Verdict.Evaluate(gray({ canBeUsed = true, sellPrice = 0 }), stateAtLevel(30))
     assert.is_nil(verdict)
   end)
 

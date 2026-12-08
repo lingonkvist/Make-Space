@@ -66,7 +66,7 @@ local PROTECTIONS = {
   -- Gear with an effect is left to the gear rules, and a quest item to the quest rules:
   -- both already keep what they cannot call safe.
   { name = "use_effect", test = function(item)
-      return (item.hasEffect and not item.isEquippable and item.classID ~= QUEST_CLASS_ID) or false
+      return item.canBeUsed or false
     end },
   { name = "recipe_reagent", test = function(item)
       return data().ReagentProfessions and data().ReagentProfessions[item.id] or false

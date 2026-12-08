@@ -48,6 +48,27 @@ end
 local frameStandIn = { RegisterEvent = function() end, UnregisterEvent = function() end }
 local function fire(event, ...) handlers(frameStandIn, event, ...) end
 
+describe("Entry point: walking into or out of a dungeon", function()
+  it("rescans without clearing the cache, since the place is part of the cache key", function()
+    loadEntry()
+    for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+      scans, scannerCleared = 0, 0
+      fire(event)
+      assert.are.equal(1, scans, event)
+      assert.are.equal(0, scannerCleared, event)
+    end
+  end)
+end)
+
+describe("Entry point: item data arriving", function()
+  it("rescans when item data the scanner asked for has loaded", function()
+    loadEntry()
+    scans = 0
+    fire("ITEM_DATA_LOAD_RESULT")
+    assert.are.equal(1, scans)
+  end)
+end)
+
 describe("Entry point: loot events", function()
   it("does not scan the bags for a window with no items", function()
     loadEntry()

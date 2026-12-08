@@ -439,17 +439,23 @@ local COMMAND_HANDLERS = {
       print("  bandage heal, read from the tooltip: " .. tostring(item.healAmount or "not found")
         .. ", your max health: " .. tostring(explained.state and explained.state.maxHealth or "unknown"))
     end
-    if (item.isEquippable or item.hasEffect ~= nil) and explained.fromBag then
+    if (item.isEquippable or item.hasEffect ~= nil or item.canBeUsed ~= nil) and explained.fromBag then
       -- Gear, or anything else you can use, with a Use or on-hit effect is kept for what it does; show what the
       -- scanner saw, and what the game itself says, when it found none.
-      print("  effect, read from the tooltip: " .. (item.hasEffect and "found" or "none found"))
+      local effect = item.hasEffect
+      if item.canBeUsed ~= nil then
+        effect = item.canBeUsed
+        print("  can be used, by the game's item spell or the tooltip's Use line: " .. (effect and "yes" or "no"))
+      else
+        print("  effect, read from the tooltip: " .. (effect and "found" or "none found"))
+      end
       local getSpell = (_G.C_Item and _G.C_Item.GetItemSpell) or _G.GetItemSpell
       if getSpell then
         local ok, spellName, spellID = pcall(getSpell, item.link or item.id)
         print("  the game's item spell: " .. ((ok and (spellName or spellID))
           and (tostring(spellName) .. " (spell " .. tostring(spellID) .. ")") or "none"))
       end
-      if not item.hasEffect and MakeSpace.Scanner.TooltipTextOf then
+      if not effect and MakeSpace.Scanner.TooltipTextOf then
         for _, text in ipairs(MakeSpace.Scanner.TooltipTextOf(item.id) or {}) do
           print("    tooltip: " .. text)
         end

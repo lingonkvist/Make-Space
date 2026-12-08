@@ -27,7 +27,8 @@ local NEVER_JUNK_CLASSES = {
 -- already calls it safe, so a possible upgrade is never offered.
 -- @param item table    the scanner's item fields
 -- @param existing table|nil the slot's verdict result
-function MakeSpace.MakeRoom.IsJunkCandidate(item, existing)
+-- @param level number|nil your level
+function MakeSpace.MakeRoom.IsJunkCandidate(item, existing, level)
   if item.isKept or item.isFlagged then return false end
   if (item.sellPrice or 0) <= 0 then return false end
   if MakeSpace.Safety.IsProtected(item) then return false end
@@ -35,7 +36,9 @@ function MakeSpace.MakeRoom.IsJunkCandidate(item, existing)
   if item.isMarkedGreen then return true end
   if NEVER_JUNK_CLASSES[item.classID] then return false end
 
-  if item.quality == POOR_QUALITY then return true end
+  if item.quality == POOR_QUALITY then
+    return not MakeSpace.Verdict.IsStarterGear(item, level)
+  end
   if item.quality ~= COMMON_QUALITY then return false end
   if item.isEquippable then
     return existing ~= nil and existing.verdict == "green"

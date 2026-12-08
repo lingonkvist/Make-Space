@@ -28,8 +28,8 @@ describe("Safety.Protections", function()
 
   it("protects an item that is not gear but has a Use effect", function()
     assert.are.equal("use_effect",
-      MakeSpace.Safety.Protections({ id = 990311, classID = 15, hasEffect = true })[1])
-    assert.are.equal(0, #MakeSpace.Safety.Protections({ id = 990311, classID = 15, hasEffect = false }))
+      MakeSpace.Safety.Protections({ id = 990311, classID = 15, canBeUsed = true })[1])
+    assert.are.equal(0, #MakeSpace.Safety.Protections({ id = 990311, classID = 15, canBeUsed = false }))
   end)
 
   it("leaves a quest item with an effect to the quest rules", function()

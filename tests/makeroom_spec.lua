@@ -100,8 +100,8 @@ describe("MakeRoom.IsJunkCandidate", function()
   end)
 
   it("never offers an item that has a Use effect, gray or not", function()
-    assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ hasEffect = true })))
-    assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ quality = 1, hasEffect = true })))
+    assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ canBeUsed = true })))
+    assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ quality = 1, canBeUsed = true })))
   end)
 
   it("never offers an item you kept or flagged, even with a green mark in the data", function()
@@ -148,6 +148,23 @@ describe("MakeRoom.IsJunkCandidate", function()
 
   it("rejects greens and better", function()
     assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(item({ quality = 2 })))
+  end)
+
+  -- Same rule as the gray's dot: below level 10 gray gear in a slot you wear nothing in
+  -- may still be worn, so it is not offered for deletion either.
+  it("keeps gray gear for a bare slot below level 10, and offers it from level 10", function()
+    local bare = { { quality = 0, itemLevel = 0 } }
+    local gear = item({ classID = 4, isEquippable = true, equippedInSlots = bare })
+    assert.is_false(MakeSpace.MakeRoom.IsJunkCandidate(gear, nil, 5))
+    assert.is_true(MakeSpace.MakeRoom.IsJunkCandidate(gear, nil, 10))
+    local worn = item({ classID = 4, isEquippable = true, equippedInSlots = { { quality = 1, itemLevel = 5 } } })
+    assert.is_true(MakeSpace.MakeRoom.IsJunkCandidate(worn, nil, 5))
+  end)
+
+  it("still offers a gray you marked green, bare slot or not", function()
+    local gear = item({ classID = 4, isEquippable = true, isMarkedGreen = true,
+      equippedInSlots = { { quality = 0, itemLevel = 0 } } })
+    assert.is_true(MakeSpace.MakeRoom.IsJunkCandidate(gear, nil, 5))
   end)
 end)
 

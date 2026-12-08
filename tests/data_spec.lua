@@ -46,6 +46,8 @@ describe("Data files: sizes", function()
     assert.is_truthy(count(Data.VendorReagents) >= 10)
     assert.is_truthy(count(Data.ClassReagents) >= 5)
     assert.is_truthy(count(Data.ManaOnlyConsumables) >= 5)
+    assert.is_truthy(count(Data.MageScrolls) >= 10)
+    assert.is_truthy(count(Data.DungeonItems) >= 1)
     assert.is_truthy(count(Data.LibraryBooks) >= 30)
     for _, market in ipairs(markets()) do
       assert.is_truthy(count(market.Ceiling) >= 100)
@@ -54,6 +56,19 @@ describe("Data files: sizes", function()
 end)
 
 describe("Data files: shape", function()
+  it("mage scrolls are item IDs with a name, and a dungeon item names where it drops", function()
+    for id, name in pairs(Data.MageScrolls) do
+      assert.are.equal("number", type(id))
+      assert.is_truthy(name:find("^Scroll: "), name)
+    end
+    for id, entry in pairs(Data.DungeonItems) do
+      assert.are.equal("number", type(id))
+      assert.are.equal("string", type(entry.where))
+      -- the hint says "Drops again in <where>" on one line
+      assert.is_truthy(#entry.where > 0 and #entry.where <= 30, entry.where)
+    end
+  end)
+
   it("reagent_professions rows are { profession, recipes, min, max, green }", function()
     for id, rows in pairs(Data.ReagentProfessions) do
       assert.are.equal("number", type(id))

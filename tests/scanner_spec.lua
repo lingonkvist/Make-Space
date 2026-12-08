@@ -377,7 +377,7 @@ describe("Scanner: a Use effect that shows up late", function()
 end)
 
 describe("Scanner: a gray you can use", function()
-  local line, spell
+  local line, spell, reads, requested
   local function scan(loading)
     setUp({ [0] = { { id = 1005 } } }, { [0] = 0 })
     _G.UIParent = {}
@@ -389,9 +389,12 @@ describe("Scanner: a gray you can use", function()
     _G.MakeSpaceSkillTipTextLeft2 = { GetText = function() return line end }
     _G.CreateFrame = function()
       return { SetOwner = function() end, ClearLines = function() end,
-               SetBagItem = function() end, NumLines = function() return 2 end }
+               SetBagItem = function() reads = reads + 1 end, NumLines = function() return 2 end }
     end
-    _G.C_Item = { GetItemSpell = function() return spell end }
+    _G.C_Item = {
+      GetItemSpell = function() return spell end,
+      RequestLoadItemDataByID = function(itemID) requested[#requested + 1] = itemID end,
+    }
     MakeSpace.Scanner.ClearTooltipCache()
     MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
@@ -400,24 +403,46 @@ describe("Scanner: a gray you can use", function()
     return result
   end
 
+  local function fresh() reads, requested = 0, {} end
+
   it("gets no green when the tooltip has a Use line", function()
+    fresh()
     line, spell = "Use: Summons a cat for 30 sec. (10 Min Cooldown)", nil
     assert.is_nil(scan().verdict)
   end)
 
   it("gets no green when the game says the item has a spell, whatever the tooltip says", function()
+    fresh()
     line, spell = "Summons a cat.", "Summon Cat"
     assert.is_nil(scan().verdict)
   end)
 
+  it("reads no tooltip at all when the game already says the item has a spell", function()
+    fresh()
+    line, spell = "A cheap figurine.", "Summon Cat"
+    assert.is_nil(scan().verdict)
+    assert.are.equal(0, reads)
+  end)
+
   it("is green when the tooltip has no Use line and the item has no spell", function()
+    fresh()
     line, spell = "A cheap figurine.", nil
     assert.are.equal("green", scan().verdict)
+    assert.are.equal(0, #requested)
   end)
 
   it("gets no green while the tooltip is still loading", function()
+    fresh()
     line, spell = "A cheap figurine.", nil
     assert.is_nil(scan(true).verdict)
+  end)
+
+  it("asks the game to load the item while its tooltip is still loading, once", function()
+    fresh()
+    line, spell = "A cheap figurine.", nil
+    scan(true)
+    assert.are.equal(1, #requested)
+    assert.are.equal(1005, requested[1])
   end)
 end)
 
@@ -475,23 +500,33 @@ describe("Scanner: white gear against what you wear", function()
   end)
 
   it("calls a white weapon worse than the one in your main hand, and keeps one that hits harder", function()
-    bagLines = { "White Sword", "One-Hand", "(8.2 damage per second)" }
+    bagLines = { "White Sword", "One-Hand", "(6.0 damage per second)" }
     wornLines = { [16] = { "Worn Mace", "One-Hand", "(10.5 damage per second)" },
                   [17] = { "Worn Club", "One-Hand", "(9.1 damage per second)" } }
     assert.are.equal("green", scan(1400, { [16] = 1401, [17] = 1402 }).verdict)
     bagLines = { "White Sword", "One-Hand", "(12.4 damage per second)" }
     assert.is_nil(scan(1400, { [16] = 1401, [17] = 1402 }).verdict)
+    -- a little less is not enough: a slower weapon may still hit harder
+    bagLines = { "White Sword", "One-Hand", "(8.2 damage per second)" }
+    assert.is_nil(scan(1400, { [16] = 1401, [17] = 1402 }).verdict)
   end)
 
   it("keeps a one-hander that beats the weapon in your off hand", function()
-    bagLines = { "White Sword", "One-Hand", "(8.2 damage per second)" }
+    bagLines = { "White Sword", "One-Hand", "(6.0 damage per second)" }
     wornLines = { [16] = { "Worn Mace", "One-Hand", "(10.5 damage per second)" },
                   [17] = { "Worn Club", "One-Hand", "(6.0 damage per second)" } }
     assert.is_nil(scan(1400, { [16] = 1401, [17] = 1402 }).verdict)
   end)
 
+  it("keeps a one-hander when the weapon in your off hand cannot be read", function()
+    bagLines = { "White Sword", "One-Hand", "(6.0 damage per second)" }
+    wornLines = { [16] = { "Worn Mace", "One-Hand", "(10.5 damage per second)" },
+                  [17] = { "Worn Club", "One-Hand" } }
+    assert.is_nil(scan(1400, { [16] = 1401, [17] = 1402 }, "Priest").verdict)
+  end)
+
   it("lets a class that cannot dual wield have an empty off hand", function()
-    bagLines = { "White Sword", "One-Hand", "(8.2 damage per second)" }
+    bagLines = { "White Sword", "One-Hand", "(6.0 damage per second)" }
     wornLines = { [16] = { "Worn Mace", "One-Hand", "(10.5 damage per second)" } }
     assert.are.equal("green", scan(1400, { [16] = 1401 }, "Priest").verdict)
     assert.is_nil(scan(1400, { [16] = 1401 }, "Warrior").verdict)
@@ -499,10 +534,10 @@ describe("Scanner: white gear against what you wear", function()
 end)
 
 describe("Scanner: an item that only matters inside its dungeon", function()
-  local function scanIn(instanceID)
+  local function scanIn(instanceType)
     setUp({ [0] = { { id = 12534 } } }, { [0] = 0 })
-    MakeSpace.Data.DungeonItems = { [12534] = { instance = 229, where = "Lower Blackrock Spire" } }
-    _G.GetInstanceInfo = function() return "Name", "party", 1, "Normal", 5, 0, false, instanceID end
+    MakeSpace.Data.DungeonItems = { [12534] = { where = "Lower Blackrock Spire" } }
+    _G.GetInstanceInfo = function() return "Name", instanceType, 1, "Normal", 5, 0, false, 229 end
     MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     local result = MakeSpace.Scanner.GetResult(0, 1)
@@ -512,24 +547,24 @@ describe("Scanner: an item that only matters inside its dungeon", function()
   end
 
   it("is green out in the world", function()
-    local result = scanIn(0)
+    local result = scanIn("none")
     assert.are.equal("green", result.verdict)
     assert.are.equal("dungeon_item", result.rule)
   end)
 
-  it("says nothing inside the dungeon", function()
-    assert.is_nil(scanIn(229).verdict)
+  it("says nothing inside a dungeon", function()
+    assert.is_nil(scanIn("party").verdict)
   end)
 
   it("is judged again when you walk in or out, not kept from the last place", function()
-    assert.are.equal("green", scanIn(0).verdict)
-    assert.is_nil(scanIn(229).verdict)
-    assert.are.equal("green", scanIn(0).verdict)
+    assert.are.equal("green", scanIn("none").verdict)
+    assert.is_nil(scanIn("party").verdict)
+    assert.are.equal("green", scanIn("none").verdict)
   end)
 
   it("says nothing when the game has no instance call", function()
     setUp({ [0] = { { id = 12534 } } }, { [0] = 0 })
-    MakeSpace.Data.DungeonItems = { [12534] = { instance = 229, where = "Lower Blackrock Spire" } }
+    MakeSpace.Data.DungeonItems = { [12534] = { where = "Lower Blackrock Spire" } }
     MakeSpace.Scanner.ClearCache()
     MakeSpace.Scanner.ScanAll()
     local result = MakeSpace.Scanner.GetResult(0, 1)

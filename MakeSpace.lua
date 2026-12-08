@@ -193,6 +193,7 @@ local function onPlayerLogin(self)
   -- items they hold.
   pcall(self.RegisterEvent, self, "EQUIPMENT_SETS_CHANGED")
   -- Walking into or out of a dungeon changes which items still matter.
+  pcall(self.RegisterEvent, self, "ITEM_DATA_LOAD_RESULT")
   pcall(self.RegisterEvent, self, "PLAYER_ENTERING_WORLD")
   pcall(self.RegisterEvent, self, "ZONE_CHANGED_NEW_AREA")
   self:RegisterEvent("LOOT_OPENED")
@@ -259,6 +260,7 @@ local EVENT_HANDLERS = {
   PLAYER_LOGIN           = onPlayerLogin,
   BAG_UPDATE_DELAYED     = rescanSoon,
   GET_ITEM_INFO_RECEIVED = rescanSoon,
+  ITEM_DATA_LOAD_RESULT  = rescanSoon,
   PLAYER_LEVEL_UP        = onPlayerLevelUp,
   QUEST_TURNED_IN        = invalidateAndRescan,
   QUEST_ACCEPTED         = invalidateAndRescan,
@@ -270,8 +272,8 @@ local EVENT_HANDLERS = {
     invalidateAndRescan(self)
   end,
   PLAYER_EQUIPMENT_CHANGED = invalidateAndRescan,
-  PLAYER_ENTERING_WORLD  = invalidateAndRescan,
-  ZONE_CHANGED_NEW_AREA  = invalidateAndRescan,
+  PLAYER_ENTERING_WORLD  = rescanSoon,
+  ZONE_CHANGED_NEW_AREA  = rescanSoon,
   EQUIPMENT_SETS_CHANGED = function(self)
     MakeSpace.Scanner.ForgetEquipmentSets()
     invalidateAndRescan(self)

@@ -607,12 +607,19 @@ local function fillsAnEmptySlot(item)
   return false
 end
 
+--- Is this gear for a slot you wear nothing in, while you are still too low a level for
+-- that to be on purpose? Such a piece is no junk, whatever it is worth. Shared by the
+-- gray's verdict and by making room, so the two never disagree.
+-- @param item table   the scanner's item fields
+-- @param level number your level
+function MakeSpace.Verdict.IsStarterGear(item, level)
+  return (item.isEquippable and (level or 1) < NAKED_SLOT_LEVEL and fillsAnEmptySlot(item)) or false
+end
+
 local function evaluatePoorQuality(item, state)
   if item.quality ~= POOR_QUALITY then return nil end
   if item.questItemQuestIDs then return nil end
-  if item.isEquippable and (state.level or 1) < NAKED_SLOT_LEVEL and fillsAnEmptySlot(item) then
-    return nil
-  end
+  if MakeSpace.Verdict.IsStarterGear(item, state.level) then return nil end
   if MakeSpace.Data.ReagentProfessions
       and MakeSpace.Data.ReagentProfessions[item.id] then
     return nil
@@ -1135,10 +1142,18 @@ end
 
 -- The untranslated scrolls a Mage deciphers (data/mage_scrolls.lua). They drop all over
 -- the world and sell on the auction house, so each is a hint with the price beside it.
--- Nothing in an item's fields marks them, hence the list.
+-- Nothing in an item's fields marks them, hence the list. One the list has not got yet
+-- is still caught by its name: the untranslated ones are "Scroll:" and a scrambled name
+-- in capitals.
+local SCROLL_SUBCLASS_ID = 4
+local function looksLikeMageScroll(item)
+  return item.classID == 0 and item.subClassID == SCROLL_SUBCLASS_ID
+    and type(item.name) == "string" and item.name:match("^Scroll: [A-Z][A-Z' %-]*$") ~= nil
+end
+
 local function evaluateMageScroll(item, state)
   local scrolls = MakeSpace.Data and MakeSpace.Data.MageScrolls
-  if not (scrolls and scrolls[item.id]) then return nil end
+  if not ((scrolls and scrolls[item.id]) or looksLikeMageScroll(item)) then return nil end
   if wantedByQuest(item, state) then return nil end
   return yellow("mage_scroll", state.playerClass == "MAGE")
 end
@@ -1397,6 +1412,11 @@ local MISC_ARMOR_SUBCLASS_ID = 0 -- rings, necks, trinkets and the like: no armo
 -- Classes that can wear a weapon in each hand, so an empty off hand may still be filled.
 local DUAL_WIELD_CLASSES = { WARRIOR = true, ROGUE = true, HUNTER = true, SHAMAN = true }
 local DAGGER_SUBCLASS_ID = 15
+-- A slow weapon can hit harder than a fast one with more damage per second, and the
+-- abilities that strike once care about that. So what you wear must have this many times
+-- the damage per second before a white weapon is called worse: a plain margin, not a
+-- damage calculation.
+local WEAPON_DPS_MARGIN = 1.5
 local TWO_HAND_SLOT = "INVTYPE_2HWEAPON"
 -- Bows, guns, crossbows, wands and thrown weapons: a class uses one kind, so a worse one
 -- of another kind is not a spare.
@@ -1414,26 +1434,27 @@ local function armorNoBetterThanWorn(item, equipped)
 end
 
 -- Is the off hand no use for this one-hander? It is when you wear a shield or a held
--- item there, or a weapon that hits at least as hard. Empty it is still a spot to fill
+-- item there, or a weapon with the margin more damage per second. Empty it is still a spot to fill
 -- for a class that can dual wield.
 local function offHandIsNoUse(item, state)
   local off = item.offHand
   if not off then return false end
-  if off.dps then return off.dps >= item.dps end
+  -- A weapon whose damage could not be read is no answer, not "a shield".
+  if off.isWeapon or off.dps then return off.dps ~= nil and off.dps >= item.dps * WEAPON_DPS_MARGIN end
   if off.quality == 0 and off.itemLevel == 0 then return not DUAL_WIELD_CLASSES[state.playerClass] end
   return true
 end
 
 -- Is this white weapon worse than the one in the same hand? Compared by damage per
--- second, one-handers with one-handers and two-handers with two-handers. A rogue keeps
--- daggers whatever they hit for, since the class's abilities need one.
+-- second with a margin, one-handers with one-handers and two-handers with two-handers.
+-- A rogue keeps daggers whatever they hit for, since the class's abilities need one.
 local function weaponWorseThanWorn(item, state)
   if not item.dps or RANGED_SLOTS[item.equipSlot] then return false end
   if state.playerClass == "ROGUE" and item.subClassID == DAGGER_SUBCLASS_ID then return false end
   local worn = item.equippedInSlots and item.equippedInSlots[1]
   if not (worn and worn.dps and worn.equipSlot) then return false end
   if (worn.equipSlot == TWO_HAND_SLOT) ~= (item.equipSlot == TWO_HAND_SLOT) then return false end
-  if worn.dps <= item.dps then return false end
+  if worn.dps < item.dps * WEAPON_DPS_MARGIN then return false end
   if item.equipSlot == "INVTYPE_WEAPON" then return offHandIsNoUse(item, state) end
   return true
 end
@@ -1624,12 +1645,12 @@ local function ruleApplies(rule, consumable)
 end
 
 -- An item that only matters in the dungeon it drops in (data/dungeon_items.lua) and
--- drops again next run: green once you are outside. Inside it, or when the game did not
--- say where you are, it says nothing.
+-- drops again next run: green out in the world. Inside any instance, or when the game did
+-- not say where you are, it says nothing. Not "outside its own dungeon": that would
+-- need the dungeon's instance ID to be right, and a wrong ID is a wrong green.
 local function evaluateDungeonItem(item, state)
   local entry = MakeSpace.Data and MakeSpace.Data.DungeonItems and MakeSpace.Data.DungeonItems[item.id]
-  if not entry or type(state.instanceID) ~= "number" then return nil end
-  if state.instanceID == entry.instance then return nil end
+  if not entry or state.instanceType ~= "none" then return nil end
   return green("dungeon_item", entry.where)
 end
 
