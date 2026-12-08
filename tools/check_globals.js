@@ -16,7 +16,7 @@ const LUA = new Set(("assert collectgarbage error getmetatable ipairs loadstring
   "io debug coroutine _G _VERSION").split(" "));
 
 // What the WoW client (or another addon) provides. Read only.
-const WOW = new Set(("Baganator Bagnon C_AddOns C_AuctionHouse C_GameRules UnitExists date C_Bank C_Container C_Item C_QuestLog C_SkillInfo C_Spell C_Timer debugprofilestop " +
+const WOW = new Set(("Baganator Bagnon C_AddOns C_AuctionHouse C_GameRules LibStub UnitExists date C_Bank C_Container C_Item C_QuestLog C_SkillInfo C_Spell C_Timer debugprofilestop " +
   "BankFrame ChatFontNormal ContainerFrame1 ContainerFrameCombinedBags CreateFrame EUI_Bags GetCursorPosition InCombatLockdown IsAltKeyDown " +
   "ClearCursor CursorHasItem DeleteCursorItem EllesmereUI Enum GameTooltip GetAddOnMetadata GetBagName GetBuildInfo GetInstanceInfo GetInventoryItemLink " +
   "GetItemInfo GetItemSpell IsPlayerSpell IsSpellKnown GetSpellInfo GetTime GetItemInfoInstant GetLootSlotInfo GetLootSlotLink GetNumLootItems GetNumSkillLines " +

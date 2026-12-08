@@ -59,7 +59,7 @@ Anything that could still matter: reagents with a recipe use (apart from the hin
 
 ## Auction prices
 
-Make Space ships auction data for Forever, so it can tell vendor trash from gear worth listing. Prices come from the shipped data, from Auctionator or TradeSkillMaster, or from a scan you run yourself: at your own city's auction house a quiet line in the window's footer ("Make Space prices: 2 days old - Scan") reads every listing in about 20 seconds, and the result is used for a week.
+Make Space ships auction data for Forever, so it can tell vendor trash from gear worth listing. Prices come from the shipped data, from Auctionator or TradeSkillMaster, or from a scan you run yourself: at your own city's auction house the Make Space tab in the window (or a quiet footer line where the tab library is missing) reads every listing in about 20 seconds, and the result is used for a week.
 
 - **Per market.** Prices are kept per region and faction; a Horde player on EU is judged by EU Horde listings only. If your market cannot be told, tradable items get no green.
 - **The price used** is the cheap end of each auction house (25th percentile), taken across the houses in your market. Lone high listings are trimmed, and gear with random suffixes (of the Eagle) is priced per version.

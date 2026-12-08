@@ -1,8 +1,11 @@
 -- MakeSpace: the scan button on the auction house window, and the offer to scan.
 -- The words and the choice of when to ask are pure (and tested); the frames are thin.
--- The control is one quiet line of small gray text at the right of the window's footer,
--- level with the gold: "Make Space prices: 2 days old - Scan". It reads as a status line,
--- not a button, and takes no room from the window. The offer
+-- Make Space gets its own tab in the auction house, as the other addons do, through the
+-- shared LibAHTab library (adding a tab with the standard PanelTemplates functions
+-- taints the bags). It holds the state of the prices, the Scan button, the offer's
+-- checkbox and a link to the settings. Where the library is not there the control is one
+-- quiet line of small gray text in the window's footer instead: "Make Space prices:
+-- 2 days old - Scan". The offer
 -- is a small dialog that "Later", Escape or a click anywhere outside closes.
 
 MakeSpace = MakeSpace or {}
@@ -27,6 +30,19 @@ function MakeSpace.ScanUI.FooterText(running, progress, ageDays, usable, canScan
   end
   if canScan then text = text .. " - Scan" end
   return text
+end
+
+--- The tab's Scan button: what it does, and how far a running scan is.
+function MakeSpace.ScanUI.ButtonLabel(running, progress)
+  if not running then return "Scan prices" end
+  return "Scanning " .. math.floor((progress or 0) * 100) .. "%"
+end
+
+--- The tab's opening words.
+function MakeSpace.ScanUI.TabIntro()
+  return "Make Space judges what is safe to delete by what things sell for. Prices come from"
+      .. " Auctionator or TradeSkillMaster when they have them, and from a scan of this"
+      .. " auction house, which sees every listing and takes about 20 seconds."
 end
 
 --- The words of the offer.
@@ -170,6 +186,85 @@ local function buildButton(parent)
   end)
 end
 
+-- The tab. Built once, when the auction house first opens and the library is there.
+local TAB_ID = "MakeSpace"
+local tab -- { panel, status, sources, scan, reason, offer }
+
+local function ahTabLibrary()
+  if not LibStub then return nil end
+  local ok, lib = pcall(LibStub, "LibAHTab-1-0", true)
+  if ok and type(lib) == "table" and lib.CreateTab then return lib end
+  return nil
+end
+
+local function refreshTab()
+  if not tab then return end
+  local market, faction = MakeSpace.Scan.GameKey()
+  local why = MakeSpace.Scan.CannotStartBecause(faction)
+  local running = MakeSpace.Scan.IsRunning()
+  tab.status:SetText(MakeSpace.Scan.StatusLine(MakeSpaceAccountDB, market, faction, now()))
+  tab.sources:SetText("Other price sources: " .. MakeSpace.Live.StatusLine())
+  tab.scan:SetText(MakeSpace.ScanUI.ButtonLabel(running, MakeSpace.Scan.Progress()))
+  if why or running then tab.scan:Disable() else tab.scan:Enable() end
+  tab.reason:SetText(running and "" or why or "")
+  if MakeSpace.Settings then tab.offer:SetChecked(MakeSpace.Settings.Get("scanPrompt") ~= false) end
+end
+
+local function buildTab(library)
+  local panel = CreateFrame("Frame", "MakeSpaceScanTab", _G.AuctionHouseFrame)
+  panel:SetPoint("TOPLEFT", _G.AuctionHouseFrame, "TOPLEFT", 16, -48)
+  panel:SetPoint("BOTTOMRIGHT", _G.AuctionHouseFrame, "BOTTOMRIGHT", -16, 44)
+  local widgets = { panel = panel }
+
+  local function text(font, width, y)
+    local line = panel:CreateFontString(nil, "OVERLAY", font)
+    line:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, y)
+    line:SetWidth(width)
+    line:SetJustifyH("LEFT")
+    return line
+  end
+  local title = text("GameFontNormalHuge", 600, 0)
+  title:SetText("Make Space")
+  text("GameFontHighlight", 600, -34):SetText(MakeSpace.ScanUI.TabIntro())
+  widgets.status = text("GameFontHighlight", 600, -96)
+  widgets.sources = text("GameFontDisable", 600, -128)
+
+  widgets.scan = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  widgets.scan:SetSize(140, 26)
+  widgets.scan:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -168)
+  widgets.scan:SetScript("OnClick", function() MakeSpace.Scan.StartFromGame() refreshTab() end)
+  widgets.reason = text("GameFontNormalSmall", 440, -174)
+  widgets.reason:ClearAllPoints()
+  widgets.reason:SetPoint("LEFT", widgets.scan, "RIGHT", 12, 0)
+
+  widgets.offer = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+  widgets.offer:SetPoint("TOPLEFT", panel, "TOPLEFT", -4, -214)
+  widgets.offer:SetScript("OnClick", function(self)
+    if MakeSpace.Settings then MakeSpace.Settings.Set("scanPrompt", self:GetChecked() == true) end
+  end)
+  local offerLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  offerLabel:SetPoint("LEFT", widgets.offer, "RIGHT", 4, 0)
+  offerLabel:SetText("Ask me to scan when there are no recent prices")
+
+  local settings = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  settings:SetSize(140, 24)
+  settings:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -252)
+  settings:SetText("Make Space settings")
+  settings:SetScript("OnClick", function() if MakeSpace.SettingsPanel then MakeSpace.SettingsPanel.Open() end end)
+
+  local waited = 0
+  panel:SetScript("OnShow", refreshTab)
+  panel:SetScript("OnUpdate", function(_, elapsed)
+    waited = waited + (elapsed or 0)
+    if waited >= 0.25 then waited = 0 refreshTab() end
+  end)
+
+  tab = widgets
+  local created = pcall(library.CreateTab, library, TAB_ID, panel, "Make Space", "Make Space")
+  if not created then tab = nil end
+  return created
+end
+
 --- For /makespace status: whether the offer would show now, or why not.
 function MakeSpace.ScanUI.OfferStatus()
   local ok, show, why = pcall(function()
@@ -184,9 +279,18 @@ function MakeSpace.ScanUI.HouseOpened()
   if not CreateFrame then return end
   local parent = _G.AuctionHouseFrame
   if not parent then return end
-  if not button then buildButton(parent) end
-  button:Show()
-  refreshFooter()
+  local library = ahTabLibrary()
+  -- The tab when the library is there; the footer line when it is not, or fails.
+  if library and not tab then
+    if not buildTab(library) then library = nil end
+  end
+  if tab then
+    refreshTab()
+  else
+    if not button then buildButton(parent) end
+    button:Show()
+    refreshFooter()
+  end
   local ok, show = pcall(function() return MakeSpace.Scan.ShouldPrompt(MakeSpaceAccountDB, context(), now()) end)
   if ok and show then showPrompt() end
 end
@@ -197,4 +301,9 @@ function MakeSpace.ScanUI.HouseClosed()
     prompt.open = false
     hidePrompt()
   end
+end
+
+--- Forget every frame built so far. For tests, which start each case on a fresh game.
+function MakeSpace.ScanUI.Reset()
+  button, prompt, catcher, tab = nil, nil, nil, nil
 end

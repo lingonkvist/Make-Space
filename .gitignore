@@ -15,3 +15,6 @@ __pycache__/
 
 # Release archives
 *.zip
+
+# Filled in by the packager (.pkgmeta externals); clone them here to try the tab
+Libs/

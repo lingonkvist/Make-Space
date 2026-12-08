@@ -3,12 +3,15 @@
 ## Notes: Colored dots on bag items that mark what to delete, vendor, bank or keep
 ## Author: lingonkvist
 ## Category: Inventory
-## Version: 0.8.3
+## Version: 0.8.4
 ## IconTexture: Interface\AddOns\MakeSpace\textures\icon
 ## SavedVariables: MakeSpaceAccountDB
 ## SavedVariablesPerCharacter: MakeSpaceDB
 ## OptionalDeps: Baganator, Bagnon, Auctionator
 ## X-Curse-Project-ID: 1784913
+
+Libs\LibStub\LibStub.lua
+Libs\LibAHTab\LibAHTab.xml
 
 src\bags.lua
 src\settings.lua

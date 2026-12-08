@@ -1,5 +1,11 @@
 package-as: MakeSpace
 
+externals:
+  # The auction house tab goes through LibAHTab (MIT), which keeps an added tab from
+  # tainting the bags. Without these folders Make Space shows a line in the footer instead.
+  Libs/LibStub: https://repos.wowace.com/wow/libstub/trunk
+  Libs/LibAHTab: https://github.com/Auctionator/LibAHTab
+
 ignore:
   - tests
   - tools

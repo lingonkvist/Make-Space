@@ -78,6 +78,18 @@ describe("Scan prompt: Later", function()
   end)
 end)
 
+describe("Scan tab words", function()
+  it("labels its button with what it does, and how far a scan is", function()
+    assert.are.equal("Scan prices", MakeSpace.ScanUI.ButtonLabel(false, 0))
+    assert.are.equal("Scanning 40%", MakeSpace.ScanUI.ButtonLabel(true, 0.4))
+    assert.are.equal("Scanning 0%", MakeSpace.ScanUI.ButtonLabel(true, nil))
+  end)
+
+  it("says in its opening words how long a scan takes", function()
+    assert.is_truthy(MakeSpace.ScanUI.TabIntro():find("about 20 seconds", 1, true))
+  end)
+end)
+
 describe("Scan footer line", function()
   local Footer = function(...) return MakeSpace.ScanUI.FooterText(...) end
 
@@ -171,5 +183,69 @@ describe("Scan prompt: the frames", function()
     MakeSpace.ScanUI.HouseClosed()
     assert.are.equal(false, popup().shown)
     assert.is_nil(MakeSpaceAccountDB.scanPrompt.laters)
+  end)
+end)
+
+describe("Scan prompt: the tab", function()
+  local made, footerBuilt
+  local function fake(kind)
+    local frame = { scripts = {}, kind = kind }
+    setmetatable(frame, { __index = function(self, key) return function(me) return me end end })
+    function frame:SetScript(name, fn) self.scripts[name] = fn end
+    function frame:CreateFontString() return fake("text") end
+    return frame
+  end
+
+  local function game(library)
+    MakeSpace.ScanUI.Reset()
+    made, footerBuilt = {}, false
+    _G.CreateFrame = function(kind, name)
+      if name == "MakeSpaceScanButton" then footerBuilt = true end
+      return fake(kind)
+    end
+    _G.UIParent = fake("parent")
+    _G.AuctionHouseFrame = fake("ah")
+    _G.LibStub = library and function() return library end or nil
+    _G.UnitFactionGroup = function() return "Horde" end
+    _G.GetNormalizedRealmName = function() return "" end
+    _G.GetCurrentRegion = function() return 3 end
+    _G.Enum = { GameRule = { PvPRuleset = 1, RPRuleset = 2, HardcoreRuleset = 3 } }
+    _G.C_GameRules = { IsGameRuleActive = function() return false end }
+    _G.time = function() return NOW end
+    _G.MakeSpaceAccountDB = { scanPrompt = { lastShown = NOW } } -- no popup in these
+    dofile("src/market.lua")
+    MakeSpace.Live = { StatusLine = function() return "none found" end }
+    MakeSpace.Scan.HouseOpened("Horde", true)
+  end
+
+  local function library(fails)
+    return { CreateTab = function(self, id, frame, text, header)
+      if fails then error("no") end
+      made[#made + 1] = { id = id, frame = frame, text = text, header = header }
+    end }
+  end
+
+  it("is made once, with a header, when the library is there, and the footer is not", function()
+    local lib = library()
+    game(lib)
+    MakeSpace.ScanUI.HouseOpened()
+    MakeSpace.ScanUI.HouseOpened()
+    assert.are.equal(1, #made)
+    assert.are.equal("Make Space", made[1].text)
+    assert.are.equal("Make Space", made[1].header)
+    assert.are.equal(false, footerBuilt)
+  end)
+
+  it("falls back to the footer line when there is no library", function()
+    game(nil)
+    MakeSpace.ScanUI.HouseOpened()
+    assert.are.equal(0, #made)
+    assert.are.equal(true, footerBuilt)
+  end)
+
+  it("falls back to the footer line when the library cannot make the tab", function()
+    game(library(true))
+    MakeSpace.ScanUI.HouseOpened()
+    assert.are.equal(true, footerBuilt)
   end)
 end)
