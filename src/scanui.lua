@@ -1,7 +1,8 @@
 -- MakeSpace: the scan button on the auction house window, and the offer to scan.
 -- The words and the choice of when to ask are pure (and tested); the frames are thin.
--- The button sits in the window's title bar, at the left, where every tab has nothing
--- (the tabs hang below the window). The offer
+-- The control is one quiet line of small gray text at the right of the window's footer,
+-- level with the gold: "Make Space prices: 2 days old - Scan". It reads as a status line,
+-- not a button, and takes no room from the window. The offer
 -- is a small dialog that "Later", Escape or a click anywhere outside closes.
 
 MakeSpace = MakeSpace or {}
@@ -9,10 +10,23 @@ MakeSpace.ScanUI = {}
 
 local PREFIX = "|cff54de7d[Make Space]|r "
 
---- The button text: what it does, and how far along a running scan is.
-function MakeSpace.ScanUI.ButtonLabel(running, progress)
-  if not running then return "Scan prices" end
-  return "Scanning " .. math.floor((progress or 0) * 100) .. "%"
+--- The footer line: the state of the prices, and "Scan" when a scan can be started.
+-- @param running boolean  a scan is running
+-- @param progress number|nil  0 to 1
+-- @param ageDays number|nil  age of the stored scan, nil when there is none
+-- @param usable boolean  the stored scan is in use
+-- @param canScan boolean  this is a house where a scan can start
+function MakeSpace.ScanUI.FooterText(running, progress, ageDays, usable, canScan)
+  if running then return "Make Space: scanning " .. math.floor((progress or 0) * 100) .. "%" end
+  local text
+  if not ageDays then
+    text = "Make Space: no prices yet"
+  else
+    local age = ageDays == 0 and "from today" or ageDays == 1 and "1 day old" or (ageDays .. " days old")
+    text = "Make Space prices: " .. age .. (usable and "" or ", not used")
+  end
+  if canScan then text = text .. " - Scan" end
+  return text
 end
 
 --- The words of the offer.
@@ -104,36 +118,55 @@ local function showPrompt()
   prompt:Show()
 end
 
-local function refreshButton()
+local GRAY = { 0.6, 0.6, 0.6 }
+
+local function storedAgeDays(market, faction)
+  local scan = MakeSpace.Scan.Stored(MakeSpaceAccountDB, market, faction)
+  if not (scan and type(scan.time) == "number") then return nil end
+  return math.max(0, math.floor((now() - scan.time) / 86400))
+end
+
+local function refreshFooter()
   if not button then return end
-  local _, faction = MakeSpace.Scan.GameKey()
-  local running = MakeSpace.Scan.IsRunning()
+  local market, faction = MakeSpace.Scan.GameKey()
   local why = MakeSpace.Scan.CannotStartBecause(faction)
-  button:SetText(MakeSpace.ScanUI.ButtonLabel(running, MakeSpace.Scan.Progress()))
-  if why then button:Disable() else button:Enable() end
+  local running = MakeSpace.Scan.IsRunning()
+  local usable = MakeSpace.Scan.Usable(MakeSpaceAccountDB, market, faction, now()) ~= nil
+  local text = MakeSpace.ScanUI.FooterText(running, MakeSpace.Scan.Progress(),
+      storedAgeDays(market, faction), usable, why == nil)
+  button.text:SetText(text)
+  local width = button.text:GetStringWidth()
+  if type(width) == "number" then button:SetWidth(width + 4) end
   button.reason = why
 end
 
 local function buildButton(parent)
-  button = CreateFrame("Button", "MakeSpaceScanButton", parent, "UIPanelButtonTemplate")
-  button:SetSize(100, 22)
-  button:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -6)
-  button:SetScript("OnClick", function() MakeSpace.Scan.StartFromGame() refreshButton() end)
+  button = CreateFrame("Button", "MakeSpaceScanButton", parent)
+  button:SetSize(200, 16)
+  button:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -12, 12)
+  button.text = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  button.text:SetPoint("RIGHT", button, "RIGHT")
+  button.text:SetTextColor(GRAY[1], GRAY[2], GRAY[3])
+  button:SetScript("OnClick", function() MakeSpace.Scan.StartFromGame() refreshFooter() end)
   button:SetScript("OnEnter", function(self)
+    self.text:SetTextColor(1, 1, 1)
     if not GameTooltip then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine("Scan the auction house", 1, 1, 1)
-    GameTooltip:AddLine("Reads every price here so Make Space can judge items by them.", nil, nil, nil, true)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Make Space prices", 1, 1, 1)
+    GameTooltip:AddLine("Reading every price here lets Make Space judge items by them. Takes about 20 seconds.", nil, nil, nil, true)
     local market, faction = MakeSpace.Scan.GameKey()
-    GameTooltip:AddLine(MakeSpace.Scan.StatusLine(MakeSpaceAccountDB, market, faction, now()), nil, nil, nil, true)
+    GameTooltip:AddLine(MakeSpace.Scan.StatusLine(MakeSpaceAccountDB, market, faction, now()), 0.7, 0.7, 0.7, true)
     if self.reason then GameTooltip:AddLine(self.reason, 1, 0.8, 0.2, true) end
     GameTooltip:Show()
   end)
-  button:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  button:SetScript("OnLeave", function(self)
+    self.text:SetTextColor(GRAY[1], GRAY[2], GRAY[3])
+    if GameTooltip then GameTooltip:Hide() end
+  end)
   local waited = 0
   button:SetScript("OnUpdate", function(_, elapsed)
     waited = waited + (elapsed or 0)
-    if waited >= 0.25 then waited = 0 refreshButton() end
+    if waited >= 0.25 then waited = 0 refreshFooter() end
   end)
 end
 
@@ -153,7 +186,7 @@ function MakeSpace.ScanUI.HouseOpened()
   if not parent then return end
   if not button then buildButton(parent) end
   button:Show()
-  refreshButton()
+  refreshFooter()
   local ok, show = pcall(function() return MakeSpace.Scan.ShouldPrompt(MakeSpaceAccountDB, context(), now()) end)
   if ok and show then showPrompt() end
 end

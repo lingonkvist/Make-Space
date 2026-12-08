@@ -21,7 +21,7 @@ Keep it short. An entry needs a reason, or it does not belong. When a test enfor
 | `safety.lua` | Protections that veto a green (reagents, open quests, tools, Hearthstone). |
 | `auction.lua`, `curves.lua`, `live.lua`, `market.lua` | Auction snapshot, price curves, live prices (Auctionator, TradeSkillMaster), region and faction. |
 | `scan.lua` | The player's own auction scan: reads the whole house in a few rows a frame, prices it like the snapshot builder, keeps it per market (region and ruleset) and house. A scan under a week old replaces the shipped price tables. |
-| `scanui.lua` | The "Scan prices" button in the auction house title bar and the offer to scan; the wording is pure and tested, the frames are thin. |
+| `scanui.lua` | The quiet footer line in the auction house window ("Make Space prices: 2 days old - Scan") and the offer to scan; the wording is pure and tested, the frames are thin. |
 | `progress.lua` | Whether a profession is being leveled (idle or settling). |
 | `bank.lua` | What a verdict means once the item is banked. |
 | `makeroom.lua` | Pure plan for full bags and the loot window. |

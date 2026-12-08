@@ -78,16 +78,34 @@ describe("Scan prompt: Later", function()
   end)
 end)
 
-describe("Scan button", function()
-  it("says what it does, and how far it is while scanning", function()
-    assert.are.equal("Scan prices", MakeSpace.ScanUI.ButtonLabel(false, 0))
-    assert.are.equal("Scanning 40%", MakeSpace.ScanUI.ButtonLabel(true, 0.4))
-    assert.are.equal("Scanning 0%", MakeSpace.ScanUI.ButtonLabel(true, nil))
+describe("Scan footer line", function()
+  local Footer = function(...) return MakeSpace.ScanUI.FooterText(...) end
+
+  it("says there are no prices yet, and offers the scan", function()
+    assert.are.equal("Make Space: no prices yet - Scan", Footer(false, 0, nil, false, true))
   end)
 
-  it("explains the prices in use, or that there are none", function()
-    local text = MakeSpace.ScanUI.PromptText()
-    assert.is_truthy(text:find("about 20 seconds", 1, true))
+  it("says how old the prices in use are", function()
+    assert.are.equal("Make Space prices: from today - Scan", Footer(false, 0, 0, true, true))
+    assert.are.equal("Make Space prices: 1 day old - Scan", Footer(false, 0, 1, true, true))
+    assert.are.equal("Make Space prices: 4 days old - Scan", Footer(false, 0, 4, true, true))
+  end)
+
+  it("says when an old scan is not used", function()
+    assert.are.equal("Make Space prices: 9 days old, not used - Scan", Footer(false, 0, 9, false, true))
+  end)
+
+  it("offers no Scan where a scan cannot start", function()
+    assert.are.equal("Make Space: no prices yet", Footer(false, 0, nil, false, false))
+  end)
+
+  it("shows the progress of a running scan", function()
+    assert.are.equal("Make Space: scanning 40%", Footer(true, 0.4, nil, false, false))
+    assert.are.equal("Make Space: scanning 0%", Footer(true, nil, nil, false, true))
+  end)
+
+  it("explains the offer in about 20 seconds", function()
+    assert.is_truthy(MakeSpace.ScanUI.PromptText():find("about 20 seconds", 1, true))
   end)
 end)
 
