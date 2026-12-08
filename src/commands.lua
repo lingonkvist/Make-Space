@@ -119,6 +119,15 @@ function MakeSpace.Commands.SetupFacts()
       return nil
     end },
     { key = "livePrices", label = "Live prices", read = function() return MakeSpace.Live.StatusLine() end },
+    { key = "ownScan", label = "Own price scan", read = function()
+      local realm, faction = MakeSpace.Scan.GameKey()
+      local line = MakeSpace.Scan.StatusLine(MakeSpaceAccountDB, realm, faction, (_G.time or os.time)())
+      local house = MakeSpace.Scan.Session.house
+      if house ~= "unknown" or MakeSpace.Scan.Session.ahOpen then
+        line = line .. "; auction house open: " .. house
+      end
+      return line
+    end },
     { key = "settings", label = "Settings", read = function() return MakeSpace.Commands.SettingsText() end },
     { key = "safetyChecks", label = "Safety checks", read = function()
       return table.concat(MakeSpace.Safety.Names(), ", ")
@@ -330,6 +339,7 @@ local COMMAND_HANDLERS = {
     print("  Alt-right-click an item in your bags to set its dot from a menu.")
     print("  /makespace prices auctionator|tsm - Which addon's prices come first (the other fills in)")
     print("  /makespace settings       - Open the options panel (Options > AddOns > Make Space)")
+    print("  /makespace scan           - Read the auction house (open at your faction's house) for prices")
     print("  /makespace summary        - What the dots in your bags add up to")
     print("  /makespace help           - Show this message")
     print("  [item] can be a shift-clicked link, an item ID or an item name.")
@@ -341,6 +351,9 @@ local COMMAND_HANDLERS = {
     print("  /makespace status         - Version, bag UI and counts")
     print("  /makespace bank           - What Make Space sees of the bank")
     print("  /makespace tiers          - Check the potion and bandage tiers against your game")
+  end,
+  scan = function()
+    MakeSpace.Scan.StartFromGame()
   end,
   summary = function()
     MakeSpace.Commands.PrintSummary()

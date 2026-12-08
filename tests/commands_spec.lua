@@ -8,6 +8,7 @@ dofile("src/settings.lua")
 dofile("src/overrides.lua")
 dofile("src/curves.lua")
 dofile("src/auction.lua")
+dofile("src/scan.lua")
 dofile("src/commands.lua")
 
 describe("Commands.TierLines", function()
@@ -216,9 +217,38 @@ describe("Commands: one list of setup facts for status and report", function()
     local keys = {}
     for _, fact in ipairs(MakeSpace.Commands.SetupFacts()) do keys[fact.key] = true end
     for _, key in ipairs({ "bagUIs", "bagsScanned", "professionState", "dots", "data", "auctionPrices",
-        "livePrices", "settings", "safetyChecks", "marks", "scanTime" }) do
+        "livePrices", "ownScan", "settings", "safetyChecks", "marks", "scanTime" }) do
       assert.is_truthy(keys[key], key)
     end
+  end)
+end)
+
+describe("Commands: the own scan fact", function()
+  local function fact()
+    for _, f in ipairs(MakeSpace.Commands.SetupFacts()) do if f.key == "ownScan" then return f end end
+  end
+
+  it("says there is no scan yet, and which house is open once one opens", function()
+    _G.UnitFactionGroup = function() return "Horde" end
+    _G.GetNormalizedRealmName = function() return "RealmOne" end
+    MakeSpace.Scan.Session.ahOpen, MakeSpace.Scan.Session.house = false, "unknown"
+    assert.is_truthy(fact().read():find("no scan", 1, true))
+    MakeSpace.Scan.HouseOpened(nil, true)
+    assert.is_truthy(fact().read():find("auction house open: neutral", 1, true))
+    MakeSpace.Scan.Session.ahOpen, MakeSpace.Scan.Session.house = false, "unknown"
+    _G.UnitFactionGroup, _G.GetNormalizedRealmName = nil, nil
+  end)
+
+  it("reads a stored scan for this realm and faction", function()
+    _G.UnitFactionGroup = function() return "Horde" end
+    _G.GetNormalizedRealmName = function() return "RealmOne" end
+    MakeSpaceAccountDB.scans = nil
+    MakeSpace.Scan.Store(MakeSpaceAccountDB, "RealmOne", "Horde",
+        { Ceiling = { [1] = 5 }, Variant = {}, AboveCap = {}, stats = { items = 1 } },
+        { time = 100, date = "2026-12-08" })
+    assert.is_truthy(fact().read():find("2026-12-08", 1, true))
+    MakeSpaceAccountDB.scans = nil
+    _G.UnitFactionGroup, _G.GetNormalizedRealmName = nil, nil
   end)
 end)
 

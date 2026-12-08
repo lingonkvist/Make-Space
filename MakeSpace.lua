@@ -283,8 +283,17 @@ local EVENT_HANDLERS = {
       C_Timer.After(0.5, function() MakeSpace.Overlay.UpdateAll() end)
     end
   end,
-  AUCTION_HOUSE_SHOW     = hookAuctionatorPrices,
-  AUCTION_HOUSE_CLOSED   = auctionPricesChanged,
+  AUCTION_HOUSE_SHOW     = function()
+    hookAuctionatorPrices()
+    -- Which house this is decides whose prices a scan would be: the auctioneer's
+    -- faction, and none at all for the neutral goblin house.
+    local faction = UnitFactionGroup and select(1, UnitFactionGroup("npc"))
+    MakeSpace.Scan.HouseOpened(faction, UnitExists and UnitExists("npc") or false)
+  end,
+  AUCTION_HOUSE_CLOSED   = function()
+    MakeSpace.Scan.HouseClosed()
+    auctionPricesChanged()
+  end,
   BANKFRAME_CLOSED       = rescanSoon,
   MERCHANT_SHOW          = function() vendorChanged(true) end,
   MERCHANT_CLOSED        = function() vendorChanged(false) end,
