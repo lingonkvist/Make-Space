@@ -1,0 +1,262 @@
+diff --git a/DESIGN.md b/DESIGN.md
+index d3ac01d..7559a76 100644
+--- a/DESIGN.md
++++ b/DESIGN.md
+@@ -82,7 +82,7 @@ Keep it short. An entry needs a reason, or it does not belong. When a test enfor
+ - **Late-game consumables are outleveled 16 levels down,** not 15, from level 55: level 45 potions and food stay useful to 60, and the biscuit at 60 is no longer flagged (0.7.7).
+ - **A manual can be tied to its quest.** `EXTRA_ITEM_QUESTS` in `tools/build_quest_items.py` keeps hand-made item to quest links, so the Crystal Pylon User's Manual (quest 4321) goes green with the normal `(completed)` line instead of a read-only entry (0.7.7).
+ - **A known soulbound recipe shows no reason line,** since the game's own "Already known" says it. `/makespace why` keeps the words (0.7.7).
+-- **Outleveled quest is two lines and gives no advice.** The item may be held for a quest you never took, so nothing says to abandon it. The detail names the quest, with "In your log:" when it is. Needed-later quest details say the accept level once, as "Name, from level N" (0.7.7).
++- **Outleveled quest is two lines and gives no advice.** The item may be held for a quest you never took, so nothing says to abandon it. The detail names the quest. A quest you are on gets no verdict at all (the tooltip names it already, and it said the same quest twice), and a class quest is never called low (0.9.1). Needed-later quest details say the accept level once, as "Name, from level N" (0.7.7).
+ - **One name per command, and one list of setup facts.** `keep`, `flag`, `reset` and `dump` were second names for `mark none`, `mark yellow`, `mark default` and `report`, and were removed. `status` and `report` read the same fact list (`Commands.SetupFacts`), so a report carries everything `status` shows (0.7.7).
+ - **Live prices come from Auctionator and TradeSkillMaster, in the order of a setting; the player's own scan fills in what they lack.** `/makespace prices auctionator|tsm` (the `priceSource` setting, default Auctionator, which dates its prices) picks who is asked first; the other fills in when the first has no fresh price. Forever Companion was tried as a source (`GetAuctionEntry`), but no addon provides that API (OneForAll 6.6.0 does not), so it was removed.
+ - **TradeSkillMaster counts as current, steady, age 0.** `TSM_API.GetCustomPriceValue("DBMarket", "i:<id>")` returns copper, and its data comes from the TSM desktop app with no public way to ask its age (TSM 4.15.10 keeps `downloadTime` and `lastSync` in private tables). We first read it as an old price that could never make a green, then reversed that: someone who runs TSM expects its prices, and the shipped snapshot it was weighed against (removed in 0.9.0) was the thing that was surely old. The cost is that a TSM price from a long-unsynced app is trusted like a current one; TSM warns its user at login when the app has not synced, and the setting lets a user put Auctionator, which dates its prices, first. DBMarket was chosen over DBMinBuyout because it leaves lone listings out, so it is steady by nature. Random-suffix items are skipped, since `i:<id>` is the base item (the scan judges them). `TSM_API` is read with `rawget` since OneForAll reports it can raise on unknown names. Still to confirm in game (0.7.7).
+diff --git a/MakeSpace.toc b/MakeSpace.toc
+index b17f205..595541c 100644
+--- a/MakeSpace.toc
++++ b/MakeSpace.toc
+@@ -3,7 +3,7 @@
+ ## Notes: Colored dots on bag items that mark what to delete, vendor, bank or keep
+ ## Author: lingonkvist
+ ## Category: Inventory
+-## Version: 0.9.0
++## Version: 0.9.1
+ ## IconTexture: Interface\AddOns\MakeSpace\textures\icon
+ ## SavedVariables: MakeSpaceAccountDB
+ ## SavedVariablesPerCharacter: MakeSpaceDB
+diff --git a/README.md b/README.md
+index 8bb809a..d572450 100644
+--- a/README.md
++++ b/README.md
+@@ -39,7 +39,7 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
+ - Recipes you already know that can still be traded: they may sell (`Consider auctioning`, with the price).
+ - **Needed later:** recipes more than 25 skill points above you, and reagents more than 50 above you (25 once you have stopped leveling that profession for 6 hours). A profession counts as idle after 12 hours without a skill gain and a new play session. Also a reagent whose next use is far ahead once your skill is past an earlier one. A listed stack that costs next to nothing to buy again (about half the value where a gray stops being plain junk) gets a green instead: `Cheap to rebuy, used from Cooking 145`.
+ - **Outleveled reagents:** once the last recipe that uses the item (directly, or through what it is turned into) has turned green. Copper bars stay safe while bronze still needs them. A quest that wants the item does not hold the hint back; the tooltip adds a quest row instead.
+-- **Outleveled consumables:** food, drink, potions, elixirs, flasks and stat scrolls that need a level 10 or more below yours (16 from level 55). Food, drink and stat scrolls only when your bags hold a better one you can use. Potions say which to use instead: `Best for you: Major Healing Potion (level 45)`. Items with their own level limit, non-stat elixirs and food with an effect are left alone. A quest you could still take that wants the item is named under the hint.
++- **Outleveled consumables:** food, drink, potions, elixirs, flasks and stat scrolls that need a level 10 or more below yours (16 from level 55). Food, drink and stat scrolls only when your bags hold a better one you can use. Potions say which to use instead: `Best for you: Major Healing Potion (level 45)`. The best potion of its kind you can use gets no hint, however low its level. Items with their own level limit, non-stat elixirs and food with an effect are left alone. A quest you could still take that wants the item is named under the hint.
+ - Bandages that heal under 20% of your health (`Heals 9% of your health`), with your best known bandage named when you have one.
+ - Mana potions, drinks and Intellect scrolls for classes that cannot use them.
+ - Mage scrolls (`Scroll: DOST OREM` and the rest, found by their all-capitals names), with what the auction pays when it is known. A Mage deciphers them with Comprehension.
+@@ -48,7 +48,7 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
+ - Quest items for the other faction only.
+ - Library books, with who to hand them in to.
+ - Blood Shards on a Horde character: 4 to Mangletooth for a buff.
+-- Items for a quest far below your level (`Outleveled quest`, naming the quest and whether it is in your log), or one you cannot accept for another 10 levels (`Needed later`, `Far Quest, from level 55`). Darkmoon Faire and holiday quest items get that hint at any level, naming the event.
++- Items for a quest far below your level (`Outleveled quest`, naming the quest; nothing for a quest you are on, and a class quest is never called low), or one you cannot accept for another 10 levels (`Needed later`, `Far Quest, from level 55`). Darkmoon Faire and holiday quest items get that hint at any level, naming the event.
+ - Anything you mark yellow yourself.
+ 
+ A tradable green loses its dot when the auction pays clearly more than a vendor, and the tooltip says why in one line (`Vendor 5c, auction up to 8s`).
+diff --git a/src/notes.lua b/src/notes.lua
+index 28ca9a0..3e33cb5 100644
+--- a/src/notes.lua
++++ b/src/notes.lua
+@@ -47,7 +47,9 @@ local BEST_FOR = "Best for you: "
+ local function bestForYou(better, max)
+   local name, suffix = better:match("^(.-)( %(level %d+%))$")
+   if not name then return Cut(BEST_FOR .. better, max) end
+-  return BEST_FOR .. Cut(name, max - #BEST_FOR - #suffix) .. suffix
++  -- A name that would be cut ("Superior Healing...") keeps its words instead and loses "for you".
++  local lead = (#BEST_FOR + #better <= max) and BEST_FOR or "Best: "
++  return lead .. Cut(name, max - #lead - #suffix) .. suffix
+ end
+ local MARKED = "Marked by you"
+ 
+@@ -97,11 +99,7 @@ local NOTES = {
+   end,
+   -- Two lines and no advice: the title says what it is, the detail which quest.
+   -- The item may be held for a quest you never took, so nothing says to abandon it.
+-  quest_abandon = function(label)
+-    local lead = "In your log"
+-    return "Quest in your log is far below you", "Outleveled quest",
+-        label and Cut(lead .. ": " .. label, MakeSpace.Notes.LINE_MAX) or lead
+-  end,
++  -- (A quest you are on has no note: the item is left alone.)
+   quest_not_worth = function(label)
+     return "Quest is far below you", "Outleveled quest",
+         label and Cut(label, MakeSpace.Notes.LINE_MAX) or nil
+diff --git a/src/verdict.lua b/src/verdict.lua
+index 6fd45d3..1a3e54b 100644
+--- a/src/verdict.lua
++++ b/src/verdict.lua
+@@ -350,12 +350,14 @@ end
+ local QUEST_TRIVIAL_GAP = 10
+ 
+ -- Is this open quest far below the player? A repeatable quest keeps wanting its
+--- item at any level (Blood Shards), and a quest with no level data is unknown.
++-- item at any level (Blood Shards), a class quest is never called low (it is worth doing
++-- at any level, and a quest line of it goes on), and a quest with no level data is unknown.
+ local function isTrivialQuest(questID, state)
+   local repeatable = MakeSpace.Data.RepeatableQuests
+   if repeatable and repeatable[questID] then return false end
+   local info = MakeSpace.Data.QuestInfo
+   local entry = info and info[questID]
++  if entry and entry[QUEST_INFO_CLASSES] then return false end
+   local level = entry and entry[QUEST_INFO_LEVEL]
+   return level ~= nil and level > 0 and level + QUEST_TRIVIAL_GAP <= (state.level or 1)
+ end
+@@ -390,13 +392,15 @@ end
+ local function evaluateTrivialQuestItem(item, state)
+   if not item.questItemQuestIDs or item.allQuestObjectivesCompleted then return nil end
+   if isOrdinaryItem(item) then return nil end
++  -- A quest you are on keeps its item without a word: the tooltip already names the quest.
++  if item.onOpenQuest then return nil end
+   local open = item.openQuestIDs or item.questItemQuestIDs
+   if #open == 0 then return nil end
+   for i = 1, #open do
+     if not isTrivialQuest(open[i], state) then return nil end
+   end
+   local label = #open == 1 and questLabel(open[1], nil) or nil
+-  local verdict, reason, _, _, heading = yellow(item.onOpenQuest and "quest_abandon" or "quest_not_worth", label)
++  local verdict, reason, _, _, heading = yellow("quest_not_worth", label)
+   return verdict, reason, label, nil, heading
+ end
+ 
+@@ -1182,18 +1186,20 @@ end
+ -- The best potion of the same kind you can use, when it is a step up from this
+ -- one: "Major Healing Potion (level 45)". Nothing for a potion the data does
+ -- not list, so an unknown potion never gets a guess.
++-- The second answer is true when the potion is listed and none of its line is a step up:
++-- it is the best you can use, so there is nothing to say about it.
+ local function betterPotion(item, state)
+   local lookup, data = tierLookup()
+   local here = lookup.potions[item.id]
+-  if not here then return nil end
+-  if here.line == "mana" and CLASSES_WITHOUT_MANA[state.playerClass or ""] then return nil end
++  if not here then return nil, false end
++  if here.line == "mana" and CLASSES_WITHOUT_MANA[state.playerClass or ""] then return nil, false end
+   local tiers = data.potions[here.line]
+   for index = #tiers, here.index + 1, -1 do
+     if (state.level or 0) >= tiers[index].level then
+-      return tiers[index].name .. " (level " .. tiers[index].level .. ")"
++      return tiers[index].name .. " (level " .. tiers[index].level .. ")", false
+     end
+   end
+-  return nil
++  return nil, true
+ end
+ 
+ -- The best bandage you have learned to make, when it beats this one. The scanner
+@@ -1305,8 +1311,11 @@ local function evaluateOutleveledConsumable(item, state)
+     cutoff = math.min(cutoff, (state.level or 1) - NO_BETTER_GAP)
+   end
+   if reqLevel > cutoff then return nil end
+-  return yellow("low_level_consumable", CONSUMABLE_NOUNS[item.subClassID], reqLevel, state.level or 1,
+-    betterPotion(item, state))
++  local better, isBest
++  if item.subClassID == POTION_SUBCLASS then better, isBest = betterPotion(item, state) end
++  -- The best potion of its kind you can use is worth keeping, however low its level.
++  if isBest then return nil end
++  return yellow("low_level_consumable", CONSUMABLE_NOUNS[item.subClassID], reqLevel, state.level or 1, better)
+ end
+ 
+ local COMMON_QUALITY = 1
+diff --git a/tests/notes_spec.lua b/tests/notes_spec.lua
+index 39831df..9da6df5 100644
+--- a/tests/notes_spec.lua
++++ b/tests/notes_spec.lua
+@@ -15,8 +15,6 @@ local YELLOWS = {
+   { "outleveled_gear", true, 55, 59, 60 },
+   { "outleveled_gear", false, 59, 59, 60 },
+   { "outleveled_gear", false, 0, 59, 60 },
+-  { "quest_abandon", LONG_QUEST },
+-  { "quest_abandon" },
+   { "quest_not_worth", LONG_QUEST },
+   { "quest_not_worth" },
+   { "gray_worth", MONEY },
+@@ -110,11 +108,15 @@ describe("Notes: standard", function()
+     end
+   end)
+ 
+-  it("cuts a long potion name, not the level that follows it", function()
++  it("drops 'for you' before cutting a potion name", function()
+     local _, heading = MakeSpace.Notes.Get("low_level_consumable", "potion", 5, 30,
+       "Greater Healing Potion (level 21)")
+-    assert.is_truthy(heading.detail:find("%(level 21%)$"), heading.detail)
+-    assert.is_truthy(heading.detail:find("^Best for you: Greater"), heading.detail)
++    assert.are.equal("Best: Greater Healing Potion (level 21)", heading.detail)
++  end)
++
++  it("cuts a very long potion name, not the level that follows it", function()
++    local _, heading = MakeSpace.Notes.Get("low_level_consumable", "potion", 5, 30,
++      "Superior Greater Healing Potion of Might (level 21)")
+     assert.is_truthy(heading.detail:find("%.%.%. %(level 21%)$"), heading.detail)
+     assert.is_true(#heading.detail <= MAX, heading.detail)
+   end)
+diff --git a/tests/verdict_spec.lua b/tests/verdict_spec.lua
+index 1687df6..b9b0bc9 100644
+--- a/tests/verdict_spec.lua
++++ b/tests/verdict_spec.lua
+@@ -2569,11 +2569,22 @@ describe("Items for a quest far below you", function()
+   MakeSpace.Data.QuestInfo[5001] = { 5, "Elwynn Forest", "Wolf Problem" }
+   MakeSpace.Data.QuestInfo[5002] = { 28, "Duskwood", "Deep Trouble" }
+ 
+-  it("is yellow and suggests abandoning a quest that is in your log", function()
+-    local verdict, reason = MakeSpace.Verdict.Evaluate(questItem(), at(30))
++  it("says nothing about an item for a quest that is in your log", function()
++    assert.is_nil((MakeSpace.Verdict.Evaluate(questItem(), at(30))))
++    local judged = MakeSpace.Verdict.Judge(questItem(), at(30))
++    assert.is_nil(judged.verdict)
++  end)
+ 
+-    assert.are.equal("yellow", verdict)
+-    assert.are.equal("Quest in your log is far below you", reason)
++  it("never calls a class quest low, in your log or not", function()
++    MakeSpace.Data.QuestInfo[5003] = { 5, "Orgrimmar", "Warrior Thing", nil, 1 }
++    local item = questItem({ questItemQuestIDs = { 5003 }, openQuestIDs = { 5003 }, onOpenQuest = false })
++    assert.is_nil((MakeSpace.Verdict.Evaluate(item, at(30))))
++    assert.is_false(MakeSpace.Verdict.IsTrivialQuest(5003, 30))
++    -- the same quest without a class is low, as before
++    MakeSpace.Data.QuestInfo[5004] = { 5, "Orgrimmar", "Any Thing" }
++    local plain = questItem({ questItemQuestIDs = { 5004 }, openQuestIDs = { 5004 }, onOpenQuest = false })
++    assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(plain, at(30))))
++    assert.is_true(MakeSpace.Verdict.IsTrivialQuest(5004, 30))
+   end)
+ 
+   it("says it is probably not worth taking when the quest is not in your log", function()
+@@ -2582,12 +2593,7 @@ describe("Items for a quest far below you", function()
+     assert.are.equal("Quest is far below you", reason)
+   end)
+ 
+-  it("names the quest on the tooltip without giving advice: in your log, or not", function()
+-    local inLog = MakeSpace.Verdict.Judge(questItem(), at(30))
+-    assert.are.equal("yellow", inLog.verdict)
+-    assert.are.equal("Outleveled quest", inLog.heading.title)
+-    assert.are.equal("In your log: [5] Wolf Problem", inLog.heading.detail)
+-
++  it("names the quest on the tooltip without giving advice", function()
+     local away = MakeSpace.Verdict.Judge(questItem({ onOpenQuest = false }), at(30))
+     assert.are.equal("Outleveled quest", away.heading.title)
+     assert.are.equal("[5] Wolf Problem", away.heading.detail)
+@@ -2920,8 +2926,6 @@ describe("Yellow headings", function()
+       { { "outleveled_gear", false, 30, 30, 45 },          "Low level gear (requires 30, you are 45)",     "Outleveled gear",     "Requires level 30, you are 45" },
+       { { "outleveled_gear", true, 10, 5, 40 },  "Very low level gear (requires 10, you are 40)", "Outleveled gear",    "Requires level 10, you are 40" },
+       { { "outleveled_gear", true, 0, 30, 60 },  "Very low item level (30 for level 60)",      "Outleveled gear",     "Item level 30" },
+-      { { "quest_abandon", "[10] Wolf Problem" },   "Quest in your log is far below you", "Outleveled quest", "In your log: [10] Wolf Problem" },
+-      { { "quest_abandon" },                "Quest in your log is far below you", "Outleveled quest", "In your log" },
+       { { "quest_not_worth", "[10] Wolf Problem" }, "Quest is far below you", "Outleveled quest", "[10] Wolf Problem" },
+       { { "quest_not_worth" },              "Quest is far below you", "Outleveled quest", nil },
+       { { "gray_worth", "4s 65c" },         "Cheapest gray, sells for 4s 65c",           "Gray worth selling",     "Cheapest gray, sells for 4s 65c" },
+@@ -5034,10 +5038,20 @@ describe("Naming the best potion or bandage", function()
+     assert.are.equal("Best for you: Healing Potion (level 12)", heading.detail)
+   end)
+ 
+-  it("says nothing extra when the potion is already the best you can use", function()
+-    local verdict, heading = evaluate(potion(13446, 45), at(70))
++  it("is silent when the potion is the best you can use", function()
++    assert.is_nil((evaluate(potion(13446, 45), at(70))))
++    -- Greater Healing Potion (21) at 34: the Superior needs 35, so this is the best you have
++    assert.is_nil((evaluate(potion(1710, 21), at(34))))
++    -- and speaks again the level the next tier opens
++    local verdict, heading = evaluate(potion(1710, 21), at(35))
+     assert.are.equal("yellow", verdict)
+-    assert.is_nil(heading.detail)
++    assert.are.equal("Best: Superior Healing Potion (level 35)", heading.detail)
++  end)
++
++  it("is silent for the best mana potion you can use", function()
++    local mana = potion(6149, 31)
++    mana.restoresManaOnly = true
++    assert.is_nil((evaluate(mana, at(40, { playerClass = "MAGE" }))))
+   end)
+ 
+   it("says nothing for a potion the tier data does not list", function()

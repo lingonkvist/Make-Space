@@ -127,14 +127,13 @@ local function canPickLocks()
   return false
 end
 
---- Days since the shipped auction snapshot was read, or nil when unknown.
--- The verdict reads an old snapshot as a little pricier (src/curves.lua).
-local function snapshotAgeDays()
-  local date = MakeSpace.Data and MakeSpace.Data.AuctionPricesDate
+--- Days since the scan the prices come from was made, or nil when no scan is in use.
+-- The verdict reads an old scan as a little pricier (src/curves.lua).
+local function priceAgeDays()
   local okNow, now = pcall(time)
   local scanTime = MakeSpace.Data and MakeSpace.Data.AuctionScanTime
   if okNow and type(scanTime) == "number" then return math.max(0, math.floor((now - scanTime) / 86400)) end
-  return okNow and MakeSpace.Curves.SnapshotAgeDays(date, now) or nil
+  return nil
 end
 
 local function isOnQuest(questID)
@@ -250,7 +249,7 @@ local function getPlayerState()
     faction = faction,
     level = level,
     maxHealth = UnitHealthMax and UnitHealthMax("player") or nil,
-    priceAgeDays = snapshotAgeDays(),
+    priceAgeDays = priceAgeDays(),
     canPickLocks = canPickLocks(),
     professionSkillLines = skillLines,
     professionNames = professionNames,
@@ -910,6 +909,7 @@ local lootPlan = { take = {}, deletes = {}, active = false }
 -- neither list, so it must not be told to "leave".
 local liveLootSlots = {}
 local lastFreeSlots, lastJunkCount = 0, 0
+local priceSourceCounts = { auctionator = 0, tsm = 0, scan = 0, none = 0 }
 local lastCheapestJunk = nil -- { itemID, value } of the cheapest thing that could be deleted
 
 local lastScanError = nil
@@ -1079,6 +1079,7 @@ local function scanAllSlots()
 
   -- Clear slot results, we're rebuilding from scratch
   slotResults = {}
+  local carriedItems = {}
   lastScanError = nil
   local poorQuality = {}
   local poorQualityBank = {} -- thinned on their own: bank grays must not take a bag gray's dot
@@ -1115,6 +1116,7 @@ local function scanAllSlots()
         end
         local result = MakeSpace.Verdict.Judge(item, state)
         slotResults[key] = result
+        carriedItems[#carriedItems + 1] = item
         junkCandidates[#junkCandidates + 1] = {
           key = key, bag = bag, slot = slot, item = item, general = generalFree and true or false,
           value = MakeSpace.MakeRoom.ValueOf(item.sellPrice, item.count),
@@ -1127,6 +1129,8 @@ local function scanAllSlots()
       end
     end
   end
+
+  priceSourceCounts = MakeSpace.Auction.TallySources(carriedItems)
 
   -- The bank is thinned the same way, apart from the bags.
   showBagGrays(poorQuality)
@@ -1452,6 +1456,26 @@ end
 --- Forget which items the equipment sets hold; the next scan asks the client again.
 function MakeSpace.Scanner.ForgetEquipmentSets()
   equipmentSetItems, equipmentSetsThisScan = nil, nil
+end
+
+--- How many items you carry that would be judged, but for missing auction prices.
+-- @return number
+function MakeSpace.Scanner.WaitingForPrices()
+  local count = 0
+  for key, result in pairs(slotResults) do
+    if result.waitingForPrices and MakeSpace.Bags.IsCarried(tonumber(key:match("^(-?%d+):"))) then
+      count = count + 1
+    end
+  end
+  return count
+end
+
+--- Where the prices of the tradable items you carry come from, as of the last scan.
+-- @return table { auctionator = n, tsm = n, scan = n, none = n }
+function MakeSpace.Scanner.PriceSources()
+  local copy = {}
+  for source, count in pairs(priceSourceCounts) do copy[source] = count end
+  return copy
 end
 
 --- Count scanned slots by verdict (for /makespace status).

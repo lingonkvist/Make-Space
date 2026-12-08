@@ -152,7 +152,7 @@ local NOTES = {
   auction_it = function(priceText, isLive)
     -- The detail is the price line itself ("Vendor 3s, auction up to 8s"). A live
     -- price is Auctionator's own, which its tooltip already shows right above, so
-    -- only a snapshot price (a number Auctionator does not show) repeats it here.
+    -- only a price from the player's own scan (a number Auctionator does not show) repeats it here.
     return "Consider auctioning (" .. lowerFirst(priceText) .. ")",
         "Consider auctioning", (not isLive) and priceText or nil
   end,

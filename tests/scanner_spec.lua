@@ -94,6 +94,21 @@ local function setUp(layout, free, lootWindow)
   dofile("src/scanner.lua")
 end
 
+describe("Scanner: where the prices of the bags come from", function()
+  it("counts the tradable items by the source of their price, once per item", function()
+    setUp({ [0] = { { id = 100 }, { id = 100 }, { id = 200 }, { id = 300, bound = true } } }, {})
+    MakeSpace.Data.AuctionPriceCeiling = { [100] = 50 }
+    MakeSpace.Scanner.ScanAll()
+    local counts = MakeSpace.Scanner.PriceSources()
+    assert.are.equal(1, counts.scan)
+    assert.are.equal(1, counts.none)
+    assert.are.equal(0, counts.auctionator)
+    -- a copy, so the tab cannot change the scanner's own
+    counts.scan = 99
+    assert.are.equal(1, MakeSpace.Scanner.PriceSources().scan)
+  end)
+end)
+
 describe("Scanner: openable items", function()
   it("gives a clam that opens for loot a yellow, never a green", function()
     setUp({ [0] = { { id = 200, opens = true }, { id = 200, opens = false } } }, {})
@@ -1124,6 +1139,16 @@ describe("Scanner: the bank", function()
     end
     assert.are.equal(1, dots(0, 2))
     assert.are.equal(1, dots(5, 3))
+  end)
+
+  it("counts the gear that waits only for an auction price, in what you carry", function()
+    setUp({ [0] = { { id = 903 }, { id = 300 } } }, { [0] = 0 })
+    MakeSpace.Data.AuctionPricesMissing = true
+    MakeSpace.Scanner.ScanAll()
+    assert.are.equal(1, MakeSpace.Scanner.WaitingForPrices())
+    MakeSpace.Data.AuctionPricesMissing = nil
+    MakeSpace.Scanner.ScanAll()
+    assert.are.equal(0, MakeSpace.Scanner.WaitingForPrices())
   end)
 
   it("counts only what you carry in the status numbers", function()

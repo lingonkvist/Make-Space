@@ -59,29 +59,27 @@ Anything that could still matter: reagents with a recipe use (apart from the hin
 
 ## Auction prices
 
-Make Space ships auction data for Forever, so it can tell vendor trash from gear worth listing. Prices come from the shipped data, from Auctionator or TradeSkillMaster, or from a scan you run yourself: at your own city's auction house the Make Space tab in the window (or a quiet footer line where the tab library is missing) reads every listing in about 20 seconds, and the result is used for a week.
+Make Space judges what is safe to vendor by what things sell for at the auction house. It has no price data of its own: prices come from Auctionator or TradeSkillMaster when you run them, and from a scan you make yourself. In the auction window the Make Space tab reads every listing, which takes a few minutes because the game sends them in batches, and the result is used for a week. The game allows one full scan every 15 minutes, so the button is gray with the time left until then. For each item a recent Auctionator or TradeSkillMaster price is used first and your scan otherwise, and the tab shows how many of your items are priced from which. Without a recent scan the auction house offers to scan. Later asks again after 3 days, then 7, then every 14, and "Don't ask again" in the offer (or the checkbox on the tab or in the options panel) turns it off.
 
-- **Per market.** Prices are kept per region and faction; a Horde player on EU is judged by EU Horde listings only. If your market cannot be told, tradable items get no green.
-- **The price used** is the cheap end of each auction house (25th percentile), taken across the houses in your market. Lone high listings are trimmed, and gear with random suffixes (of the Eagle) is priced per version.
+Without a price for a tradable item there is no green on it: it may be worth more than a vendor pays. Items that cannot be auctioned are unaffected.
+
+- **Per market.** A scan is kept per region and ruleset (for example `eu.PvP`) and per house, and is used only in the market it was made in. If your market cannot be told, the scan is not used.
+- **The price used** is the cheap end of the house (25th percentile). Lone cheap listings (a stack dumped at a fraction of the market) and lone high ones are trimmed, and gear with random suffixes (of the Eagle) is priced per version, nearer its pricey end. An item with 10 or more listings is priced from the cheap end as above; with 2 to 9 it is priced by its second cheapest listing, and a single listing is no price (it can only hold a green back when it is dear).
 - **Worth a trip** when 95% of the auction price (after the cut) clears the vendor price by a margin that grows smoothly with the vendor price, plus 1s for the trip. Otherwise the green stands.
 - **Enchanters** are never told to vendor green gear, since it can be disenchanted.
-- **Freshness.** After 14 days a price-based green is withheld, so an outdated addon goes quiet instead of wrong. From day 8 the login message counts the days left, and `/makespace status` shows the age. Items that cannot be auctioned, and items with a live price from Auctionator or TradeSkillMaster, are unaffected.
-- **Refreshed with each release.** A weekly workflow opens a pull request with new prices. `tools/build_auction_prices.py` writes one file per region and faction in `data/`, because the packager skips files over 500 KB.
+- **Freshness.** A scan older than 7 days is not used at all, so an old scan goes quiet instead of wrong. `/makespace status` shows its age.
 
 ### With Auctionator or TradeSkillMaster
 
-If you run Auctionator or TradeSkillMaster, Make Space uses their prices before its own snapshot, which is only the fallback. Auctionator is asked first, then TradeSkillMaster; `/makespace prices tsm` puts TradeSkillMaster first. Their own tooltip lines already show the price, so a hint says only "Consider auctioning" for an item they have a price for, and shows its own price line ("auction up to ...") only when they have none.
+If you run Auctionator or TradeSkillMaster, Make Space uses their prices first and your scan for what they lack. Auctionator is asked first, then TradeSkillMaster; `/makespace prices tsm` puts TradeSkillMaster first. Their own tooltip lines already show the price, so a hint says only "Consider auctioning" for an item they have a price for, and shows its own price line ("auction about ...") only when they have none.
 
 - Judged on the typical reading of the last 3 days, not the latest scan, so one lone listing never lifts the price.
-- Reaches further than the snapshot: blue gear can get "Safe to vendor", and items the snapshot cannot price can be judged.
-- A live price far below the snapshot (under half) is ignored unless several days agree on it, since Auctionator records the lowest listing. `/makespace why` says when this happens.
-- Random-suffix items can lower the snapshot's price only to 60% of it.
-- A price must belong to exactly this item, and without a snapshot price it must be from today or yesterday.
+- Reaches further than a scan: blue gear can get "Safe to vendor".
+- A live price far below your scan (under half) is ignored unless several days agree on it, since Auctionator records the lowest listing. `/makespace why` says when this happens.
+- A price must belong to exactly this item, and must be from the last 3 days.
 - A price 4 to 14 days old is not trusted to judge, but a clearly low one still stops a hint from suggesting the auction house.
 
-TradeSkillMaster gives its market value (`DBMarket`) with no age, and counts as current: its data comes from the TSM desktop app, and TSM itself warns you when the app has not synced. Random-suffix items are left to the snapshot.
-
-Without either addon, nothing changes.
+TradeSkillMaster gives its market value (`DBMarket`) with no age, and counts as current: its data comes from the TSM desktop app, and TSM itself warns you when the app has not synced. Random-suffix items are judged by your scan alone.
 
 ## In the bank
 
@@ -122,10 +120,11 @@ Apart from the price source, which changes whose prices judge an item, a setting
 - **Alt-right-click** an item in your bags: **Default**, **Safe to delete**, **Worth a glance** or **No dot**. Marks are kept account-wide.
 - `/makespace mark green|yellow|none|default [item]`: the same as a command. `[item]` is a shift-clicked link, an ID or a name.
 - `/makespace list`: your marked items.
-- `/makespace scan`: with your own city's auction house open, reads every listing and keeps the prices for your region and ruleset, and uses them in place of the shipped data for seven days. Without a recent scan, the auction house offers to scan once a day at most (the first Later waits three days); the options panel can turn the offer off.
+- `/makespace scan`: with the auction house open, reads every listing and keeps the prices, and uses them for seven days. Without a recent scan the auction house offers to scan. Later asks again after 3 days, then 7, then every 14, and "Don't ask again" in the offer (or the checkbox on the tab or in the options panel) turns it off.
+- `/makespace offer`: with the auction house open, shows the offer to scan right now, to see how it looks. It does not count as asked.
 - `/makespace summary`: what the dots add up to, for example `9 green (2g 14s at a vendor), 5 yellow`.
 - `/makespace settings`: opens the options panel (Options > AddOns > Make Space), see Settings below.
-- `/makespace prices auctionator|tsm`: which addon's prices come first. The other fills in when the first has nothing, and the snapshot only when neither has.
+- `/makespace prices auctionator|tsm`: which addon's prices come first. The other fills in when the first has nothing, and your own scan only when neither has.
 - `/makespace why [item]`: why an item does or does not get a dot.
 - `/makespace report`: copyable report of your bags, verdicts and setup (everything `status` shows too), for bug reports.
 - `/makespace loot`: what the make-room plan sees (with a loot window open).
@@ -147,10 +146,10 @@ See `DESIGN.md` for the principles, the invariants and the ideas we turned down,
 - Tests: `python3 -I tests/run_tests.py [name]` (needs `lupa`; a name runs only matching specs). `node tools/check_globals.js` catches stray globals. CI runs both.
 - `src/verdict.lua` decides and is pure. Use `Verdict.Judge` (named answer); `Evaluate` returns the same by position.
 - `src/notes.lua` holds the wording of every yellow (reason, title, detail). `src/safety.lua` holds the protections that veto a green. `src/bank.lua` turns a verdict into what the bank shows.
-- `src/auction.lua` joins the live price, the snapshot and the curves in `src/curves.lua`. A new price rule goes there, a new per-kind setting in `curves.lua`.
+- `src/auction.lua` joins the live price, your scan (`src/scan.lua`) and the curves in `src/curves.lua`. A new price rule goes there, a new per-kind setting in `curves.lua`.
 - `src/scanner.lua` is the only module that reads the game. It judges every item again on every scan, so a new verdict input needs no other bookkeeping.
 - `src/overlay.lua` paints dots and glows, `src/tooltip.lua` adds hover text, `src/makeroom.lua` plans the deletes (pure), `src/lootbutton.lua` is the delete button.
-- `tools/` rebuilds the data in `data/` (auction prices, reagent professions, weapon skills, locked items, consumable tiers, library books, quest availability) and the textures. Most scripts have a `--selftest`, which CI runs.
+- `tools/` rebuilds the data in `data/` (reagent professions, weapon skills, locked items, consumable tiers, library books, quest availability) and the textures. Most scripts have a `--selftest`, which CI runs.
 - Release: bump `## Version` in `MakeSpace.toc`, tag, and let the packager build it.
 
 ## License

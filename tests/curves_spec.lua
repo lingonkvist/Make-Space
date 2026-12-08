@@ -1,4 +1,4 @@
--- MakeSpace: the limit curves for live and snapshot auction prices.
+-- MakeSpace: the limit curves for live, scanned and old auction prices.
 
 MakeSpace = nil
 dofile("src/curves.lua")
@@ -25,7 +25,7 @@ describe("Curves: the live curve", function()
   end)
 end)
 
-describe("Curves: the snapshot curve", function()
+describe("Curves: the old-reading curve", function()
   it("is stricter than the live curve, since the price may be higher on this realm", function()
     for _, vendor in ipairs({ 5, 100, 1000, 10000 }) do
       assert.is_truthy(Curves.Limit(vendor, "item", "gear") < Curves.Limit(vendor, "live", "gear"))
@@ -37,14 +37,14 @@ describe("Curves: the snapshot curve", function()
     assert.are.equal(Curves.Limit(500, "live", "gear"), Curves.Limit(500, "versions", "gear"))
   end)
 
-  it("reads an old snapshot as pricier, a day at a time after the first week", function()
+  it("reads an old reading as pricier, a day at a time after the first week", function()
     local fresh = Curves.Limit(1000, "item", false, 7)
     assert.are.equal(fresh, Curves.Limit(1000, "item", false, 0))
     assert.is_truthy(Curves.Limit(1000, "item", false, 10) < fresh)
     assert.is_truthy(Curves.Limit(1000, "item", false, 14) < Curves.Limit(1000, "item", false, 10))
   end)
 
-  it("stops tightening at a cap, so a very old snapshot is not silenced entirely", function()
+  it("stops tightening at a cap, so a very old reading is not silenced entirely", function()
     assert.are.equal(Curves.Limit(1000, "item", false, 60), Curves.Limit(1000, "item", false, 600))
   end)
 
@@ -73,7 +73,7 @@ describe("Curves: what an item fetches", function()
     assert.are.equal(950, Curves.SaleValue(1000, "live", "gear"))
   end)
 
-  it("scales a snapshot's cheap end down once, not twice", function()
+  it("scales an old reading's cheap end down once, not twice", function()
     assert.is_truthy(math.abs(Curves.SaleValue(1000, "item", "gear") - 760) < 0.001)
   end)
 
@@ -111,40 +111,6 @@ describe("Curves: one configuration per kind of auction", function()
 
   it("stackables are trimmed harder than the rest", function()
     assert.is_truthy(Curves.OutlierFactor("stackable") < Curves.OutlierFactor("gear"))
-  end)
-end)
-
-describe("Curves.SnapshotAgeDays", function()
-  local noon = os.time({ year = 2026, month = 11, day = 20, hour = 12 })
-
-  it("counts whole days from the date in the price data", function()
-    assert.are.equal(10, MakeSpace.Curves.SnapshotAgeDays("2026-11-10", noon))
-    assert.are.equal(0, MakeSpace.Curves.SnapshotAgeDays("2026-11-20", noon))
-  end)
-
-  it("gives nothing for a missing or odd date", function()
-    assert.is_nil(MakeSpace.Curves.SnapshotAgeDays(nil, noon))
-    assert.is_nil(MakeSpace.Curves.SnapshotAgeDays("last week", noon))
-  end)
-end)
-
-describe("Curves.SnapshotNotice", function()
-  it("says nothing for fresh data or an unknown age", function()
-    assert.is_nil(MakeSpace.Curves.SnapshotNotice(nil))
-    assert.is_nil(MakeSpace.Curves.SnapshotNotice(0))
-    assert.is_nil(MakeSpace.Curves.SnapshotNotice(7))
-  end)
-
-  it("reminds after a week and says how long is left", function()
-    local text = MakeSpace.Curves.SnapshotNotice(9)
-    assert.is_truthy(text:find("9 days old", 1, true))
-    assert.is_truthy(text:find("within 5 days", 1, true))
-    assert.is_truthy(MakeSpace.Curves.SnapshotNotice(13):find("within 1 day ", 1, true))
-  end)
-
-  it("says plainly that the data is no longer used after two weeks", function()
-    local text = MakeSpace.Curves.SnapshotNotice(15)
-    assert.is_truthy(text:find("no longer used", 1, true))
   end)
 end)
 

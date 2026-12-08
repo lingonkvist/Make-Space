@@ -107,28 +107,20 @@ function MakeSpace.Commands.SetupFacts()
         .. sizeOf(MakeSpace.Data.ReagentProfessions) .. " recipe reagents"
     end },
     { key = "auctionPrices", label = "Auction prices", read = function()
-      local priceDate = MakeSpace.Data.AuctionPricesDate
-      if not priceDate then return "no date in the data" end
-      local age = MakeSpace.Curves.SnapshotAgeDays(priceDate, (_G.time or os.time)())
-      local note = age and age > MakeSpace.Curves.REMIND_SNAPSHOT_DAYS and ", update the addon" or ""
-      return priceDate .. (age and (", " .. age .. " days old") or "") .. note
-    end },
-    { key = "auctionMarket", label = "Auction market", read = function()
       if MakeSpace.Data.AuctionFromScan then return "your own scan" end
-      if MakeSpace.Data.AuctionMarket then return MakeSpace.Data.AuctionMarket end
-      if MakeSpace.Data.AuctionMarkets then return "none for your region and faction, so tradable items get no green" end
-      return nil
+      return "none from a scan, so tradable items get no green unless Auctionator or TradeSkillMaster has a price"
     end },
     { key = "livePrices", label = "Live prices", read = function() return MakeSpace.Live.StatusLine() end },
     { key = "ownScan", label = "Own price scan", read = function()
       local market, faction = MakeSpace.Scan.GameKey()
       local line = MakeSpace.Scan.StatusLine(MakeSpaceAccountDB, market, faction, (_G.time or os.time)())
-      local house = MakeSpace.Scan.Session.house
-      if house ~= "unknown" or MakeSpace.Scan.Session.ahOpen then
-        line = line .. "; auction house open: " .. house
+      if MakeSpace.Scan.Session.ahOpen then
+        line = line .. "; auction house open: " .. MakeSpace.Scan.Session.house
+      else
+        line = line .. "; auction house closed"
       end
       return line .. "; offer " .. MakeSpace.ScanUI.OfferStatus()
-          .. " (scan from the Make Space tab at your auction house, or /makespace scan)"
+          .. " (scan from the Make Space tab in the auction house, or /makespace scan)"
     end },
     { key = "settings", label = "Settings", read = function() return MakeSpace.Commands.SettingsText() end },
     { key = "safetyChecks", label = "Safety checks", read = function()
@@ -137,6 +129,9 @@ function MakeSpace.Commands.SetupFacts()
     { key = "marks", label = "Your marks", read = function()
       local counts = MakeSpace.Overrides.Counts()
       return counts.green .. " green, " .. counts.yellow .. " yellow, " .. counts.none .. " no dot"
+    end },
+    { key = "scanTrace", label = "Last price scan", reportOnly = true, read = function()
+      return MakeSpace.Scan.TraceText()
     end },
     { key = "lastScanError", label = "Last scan error", reportOnly = true, read = function()
       return MakeSpace.Scanner.LastError() or "none"
@@ -341,7 +336,8 @@ local COMMAND_HANDLERS = {
     print("  Alt-right-click an item in your bags to set its dot from a menu.")
     print("  /makespace prices auctionator|tsm - Which addon's prices come first (the other fills in)")
     print("  /makespace settings       - Open the options panel (Options > AddOns > Make Space)")
-    print("  /makespace scan           - Read the auction house prices (open your own city's auction house)")
+    print("  /makespace scan           - Read the auction house prices (open the auction house first)")
+    print("  /makespace offer          - Show the offer to scan again (to see it; open the auction house first)")
     print("  /makespace summary        - What the dots in your bags add up to")
     print("  /makespace help           - Show this message")
     print("  [item] can be a shift-clicked link, an item ID or an item name.")
@@ -356,6 +352,9 @@ local COMMAND_HANDLERS = {
   end,
   scan = function()
     MakeSpace.Scan.StartFromGame()
+  end,
+  offer = function()
+    MakeSpace.ScanUI.PreviewOffer()
   end,
   summary = function()
     MakeSpace.Commands.PrintSummary()
@@ -418,7 +417,7 @@ local COMMAND_HANDLERS = {
         and (MakeSpace.Verdict.FormatMoney(item.livePrice) .. " from "
           .. (item.liveSource == "tsm" and "TradeSkillMaster" or "Auctionator")
           .. (item.liveSteady and ", steady" or ""))
-        or "none, the price snapshot decides"))
+        or "none, your own scan decides"))
     end
     if item.link then
       print("  link fields: " .. tostring(item.link:match("item:([^|]*)")))

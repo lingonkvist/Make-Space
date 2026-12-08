@@ -2212,7 +2212,7 @@ describe("Outleveled reagents", function()
     MakeSpace.Data.AuctionPriceCeiling = saved
     assert.are.equal("yellow", verdict)
     assert.are.equal("outleveled_reagent", rule)
-    assert.are.equal("Vendor 13c, auction up to 31s", note)
+    assert.are.equal("Vendor 13c, auction about 31s", note)
   end)
 
   it("is green when the stack is also worth next to nothing, and says both reasons", function()
@@ -2452,16 +2452,16 @@ describe("Mana potions for classes without mana", function()
     assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(potion(13443), as("ROGUE"))))
   end)
 
-  it("flags a price from Auctionator, not one from the snapshot, so the tooltip can skip a repeat", function()
+  it("flags a price from Auctionator, not one from the scan, so the tooltip can skip a repeat", function()
     local saved = MakeSpace.Data.AuctionPriceCeiling
     MakeSpace.Data.AuctionPriceCeiling = { [3827] = 5000 }
-    local _, _, _, _, _, _, snapshotNote, _, snapshotLive = MakeSpace.Verdict.Evaluate(potion(3827), as("WARRIOR"))
+    local _, _, _, _, _, _, scanNote, _, scanLive = MakeSpace.Verdict.Evaluate(potion(3827), as("WARRIOR"))
     local live = potion(3827)
     live.livePrice, live.liveAge, live.liveSteady = 5000, 0, true
     local _, _, _, _, _, _, liveNote, _, liveFlag = MakeSpace.Verdict.Evaluate(live, as("WARRIOR"))
     MakeSpace.Data.AuctionPriceCeiling = saved
-    assert.is_truthy(snapshotNote)
-    assert.is_truthy(not snapshotLive)
+    assert.is_truthy(scanNote)
+    assert.is_truthy(not scanLive)
     assert.is_truthy(liveNote:find("auction about", 1, true))
     assert.is_true(liveFlag)
     -- by name, for the tooltip
@@ -2469,7 +2469,7 @@ describe("Mana potions for classes without mana", function()
     assert.is_true(judged.auctionNoteLive)
   end)
 
-  it("trusts a live Auctionator price only when it is steady, else shows the fallback", function()
+  it("trusts a live Auctionator price only when it is steady, else shows the scan's", function()
     local saved = MakeSpace.Data.AuctionPriceCeiling
     local function noteFor(id, fields, ceiling)
       MakeSpace.Data.AuctionPriceCeiling = ceiling and { [id] = ceiling } or {}
@@ -2481,9 +2481,11 @@ describe("Mana potions for classes without mana", function()
     end
     for _, id in ipairs({ 3827, 4419 }) do
       assert.is_truthy(noteFor(id, { livePrice = 900, liveAge = 0, liveSteady = true }, 900):find("auction about", 1, true))
-      assert.is_truthy(noteFor(id, { livePrice = 900, liveAge = 0, liveSteady = false }, 900):find("auction up to", 1, true))
+      assert.is_truthy(noteFor(id, { livePrice = 900, liveAge = 0, liveSteady = false }, 900):find("auction about", 1, true))
       assert.is_nil(noteFor(id, { livePrice = 900, liveAge = 0, liveSteady = false }, 60))
       assert.is_nil(noteFor(id, { livePrice = 900, liveAge = 0, liveSteady = false }, nil))
+      -- a lone lowball far under the scan is ignored: the scan's price is shown
+      assert.is_truthy(noteFor(id, { livePrice = 30, liveAge = 0, liveSteady = false }, 900):find("about 9s", 1, true))
     end
     MakeSpace.Data.AuctionPriceCeiling = saved
   end)
@@ -2491,7 +2493,7 @@ describe("Mana potions for classes without mana", function()
   it("rounds the auction side to the nearest silver under 10s, up from there, and leaves copper under a silver", function()
     local note = MakeSpace.Auction.PriceNote
     local vendorOnly = { sellPrice = 120 }
-    assert.are.equal("Vendor 1s 20c, auction up to 5s", note(vendorOnly, 487, "snapshot"))
+    assert.are.equal("Vendor 1s 20c, auction up to 5s", note(vendorOnly, 487, "version"))
     assert.are.equal("Vendor 1s 20c, auction about 5s", note(vendorOnly, 487, "live"))
     assert.are.equal("Vendor 1s 20c, auction about 5s", note(vendorOnly, 500, "live"))
     assert.are.equal("Vendor 1s 20c, auction about 26c", note(vendorOnly, 26, "live"))
@@ -2510,7 +2512,7 @@ describe("Mana potions for classes without mana", function()
     MakeSpace.Data.AuctionPriceCeiling = { [3827] = 5000 }
     local _, _, _, _, _, _, note = MakeSpace.Verdict.Evaluate(potion(3827), as("WARRIOR"))
     MakeSpace.Data.AuctionPriceCeiling = saved
-    assert.are.equal("Vendor 50c, auction up to 50s", note)
+    assert.are.equal("Vendor 50c, auction about 50s", note)
   end)
 
   it("a class with mana, including a druid, does not", function()
@@ -2790,27 +2792,27 @@ describe("Safe to vendor: the auction price is close to the vendor price", funct
     local verdict, reason, _, tag, rule = MakeSpace.Verdict.Evaluate(greenBoe(), state)
     restore()
     assert.are.equal("green", verdict)
-    assert.are.equal("Vendor 3s, auction up to 4s", reason)
+    assert.are.equal("Vendor 3s, auction about 4s", reason)
     assert.is_nil(tag)
     assert.are.equal("sell_at_vendor", rule)
   end)
 
   it("is not shown in the bank", function()
-    local bank = MakeSpace.Verdict.ForBank({ verdict = "green", reason = "Vendor 3s, auction up to 4s",
+    local bank = MakeSpace.Verdict.ForBank({ verdict = "green", reason = "Vendor 3s, auction about 4s",
       sellable = true, rule = "sell_at_vendor" })
     assert.is_nil(bank.verdict)
   end)
 
   it("is still shown in the bank when it says to consider auctioning", function()
-    local bank = MakeSpace.Verdict.ForBank({ verdict = "yellow", reason = "Consider auctioning (vendor 3s, auction up to 50s)",
-      rule = "sell_at_vendor", heading = { title = "Consider auctioning", detail = "Vendor 3s, auction up to 50s" } })
+    local bank = MakeSpace.Verdict.ForBank({ verdict = "yellow", reason = "Consider auctioning (vendor 3s, auction about 50s)",
+      rule = "sell_at_vendor", heading = { title = "Consider auctioning", detail = "Vendor 3s, auction about 50s" } })
     assert.are.equal("yellow", bank.verdict)
     assert.are.equal("Consider auctioning", bank.heading.title)
   end)
 
   it("still green up to the limit, yellow above it", function()
-    -- 3s vendor, snapshot price: the limit is about 4s 72c (see src/curves.lua)
-    local limit = math.floor(MakeSpace.Curves.Limit(300, "item", "gear"))
+    -- 3s vendor, scanned price: the limit is about 4s 72c (see src/curves.lua)
+    local limit = math.floor(MakeSpace.Curves.Limit(300, "scan", "gear"))
     setPrices({ [41001] = limit })
     local atLimit = MakeSpace.Verdict.Evaluate(greenBoe(), state)
     MakeSpace.Data.AuctionPriceCeiling[41001] = limit + 1
@@ -2829,7 +2831,7 @@ describe("Safe to vendor: the auction price is close to the vendor price", funct
     end
     local lastRatio = math.huge
     for _, vendor in ipairs({ 100, 500, 1000, 3000, 10000, 50000 }) do
-      local limit = math.floor(MakeSpace.Curves.Limit(vendor, "item", "gear"))
+      local limit = math.floor(MakeSpace.Curves.Limit(vendor, "scan", "gear"))
       assert.is_truthy(passes(vendor, limit))
       assert.is_truthy(not passes(vendor, limit + 1))
       local ratio = limit / vendor
@@ -2849,8 +2851,8 @@ describe("Safe to vendor: the auction price is close to the vendor price", funct
     assert.are.equal("yellow", above)
   end)
 
-  it("an old snapshot tightens the limit, a live price does not", function()
-    local limit = math.floor(MakeSpace.Curves.Limit(300, "item", "gear"))
+  it("an old scan tightens the limit, a live price does not", function()
+    local limit = math.floor(MakeSpace.Curves.Limit(300, "scan", "gear"))
     setPrices({ [41001] = limit })
     local fresh = MakeSpace.Verdict.Evaluate(greenBoe(), state)
     local oldState = { level = 20, professionNames = {}, professionsKnown = true, priceAgeDays = 12 }
@@ -2900,8 +2902,8 @@ describe("Safe to vendor: the auction price is close to the vendor price", funct
   end)
 
   it("a recipe stays yellow however cheap it is: Safety never allows a green on one", function()
-    setPrices({ [41002] = 100 })
-    local recipe = { id = 41002, classID = 9, subClassID = 1, quality = 1, count = 1, sellPrice = 100 }
+    setPrices({ [41002] = 2000 })
+    local recipe = { id = 41002, classID = 9, subClassID = 1, quality = 1, count = 1, sellPrice = 2000 }
     local verdict = MakeSpace.Verdict.Evaluate(recipe, state)
     restore()
     assert.are.equal("yellow", verdict)
@@ -3047,6 +3049,22 @@ describe("Sell-at-vendor facts for /makespace why", function()
     MakeSpace.Data.AuctionPriceCeiling = nil
   end)
 
+  it("one listing of a gear item is a yellow hint when dear, and no verdict when cheap", function()
+    local gear = { id = 777003, classID = 4, quality = 2, sellPrice = 200, itemLevel = 10,
+                   equippedInSlots = { { quality = 2, itemLevel = 12 } } }
+    local state = { level = 30, class = "Warrior" }
+    MakeSpace.Data.AuctionPriceCeiling = {}
+    MakeSpace.Data.AuctionLone = { [777003] = 9000 }
+    local verdict, reason = MakeSpace.Verdict.Evaluate(gear, state)
+    assert.are.equal("yellow", verdict)
+    assert.is_truthy(reason:find("listed at 90s", 1, true))
+    MakeSpace.Data.AuctionLone = { [777003] = 210 }
+    assert.is_nil((MakeSpace.Verdict.Evaluate(gear, state)))
+    assert.is_truthy(joined(gear):find("one listing", 1, true))
+    MakeSpace.Data.AuctionLone = nil
+    MakeSpace.Data.AuctionPriceCeiling = nil
+  end)
+
   it("names what blocks it: quality, binding, missing price, upgrade", function()
     MakeSpace.Data.AuctionPriceCeiling = { [777001] = 250 }
     assert.is_truthy(joined({ id = 777001, classID = 4, quality = 1 }):find("only green gear", 1, true))
@@ -3108,7 +3126,7 @@ describe("Auction price per version of an item", function()
     assert.is_nil((MakeSpace.Verdict.Evaluate(rare, state)))
     assert.are.equal("green", (MakeSpace.Verdict.Evaluate(gear, state)))
     local text = table.concat(MakeSpace.Verdict.SellAtVendorFacts(rare), "\n")
-    assert.is_truthy(text:find("this version has no auction price", 1, true))
+    assert.is_truthy(text:find("this version has no auction price in your scan", 1, true))
     MakeSpace.Data.AuctionPriceCeiling = nil
     MakeSpace.Data.AuctionVariantCeiling = nil
   end)
@@ -3131,12 +3149,11 @@ describe("Auction price per version of an item", function()
     MakeSpace.Data.AuctionVariantCeiling = nil
   end)
 
-  -- Auctionator's price is the cheapest version's, so it is a floor for every version.
-  -- A fresh one far over the vendor price makes "consider auctioning" true for a
-  -- version the data has no price for, though the dearest version's price is not. It need
-  -- not be steady over several days: this is a hint, and the price is not even quoted
-  -- when the addon shows it. (A Grizzly Jerkin of Intellect, 50s today and 15s five days
-  -- ago, got no dot while a steady price was required.)
+  -- Auctionator's price is the cheapest version's, so it is a floor for every version. A
+  -- fresh one far over the vendor price makes "consider auctioning" true for a version the
+  -- scan has no price for, though another version's price is not. It need not be steady
+  -- over several days: this is a hint. (A Grizzly Jerkin of Intellect, 50s today and 15s
+  -- five days ago, got no dot.)
   it("a version with no price is a yellow hint when Auctionator's fresh price is far over the vendor's", function()
     local unlisted = {}
     for k, v in pairs(gear) do unlisted[k] = v end
@@ -3151,12 +3168,30 @@ describe("Auction price per version of an item", function()
     -- a price that did not hold steady over the days says it too
     unlisted.liveSteady = false
     assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(unlisted, state)))
-    -- a price seen two days ago is too old to say it, with nothing in the data to confirm it
-    unlisted.liveAge = 2
-    assert.is_nil((MakeSpace.Verdict.Evaluate(unlisted, state)))
     -- nor is a floor that is not clearly over the vendor price
-    unlisted.liveAge, unlisted.livePrice = 0, 700
+    unlisted.livePrice = 700
     assert.is_nil((MakeSpace.Verdict.Evaluate(unlisted, state)))
+    MakeSpace.Data.AuctionVariantCeiling = nil
+  end)
+
+  it("the same hint when the scan lists fewer than three versions, or none, of the item", function()
+    local unlisted = {}
+    for k, v in pairs(gear) do unlisted[k] = v end
+    unlisted.bonusKey = "12723"
+    unlisted.livePrice, unlisted.liveAge, unlisted.liveSteady = 5000, 0, false
+    for _, listed in ipairs({ { ["12744"] = 800 }, {} }) do
+      MakeSpace.Data.AuctionVariantCeiling = { [777010] = listed }
+      local verdict, reason = MakeSpace.Verdict.Evaluate(unlisted, state)
+      assert.are.equal("yellow", verdict)
+      assert.are.equal("Consider auctioning (vendor 7s 25c, auction from 50s)", reason)
+    end
+    -- never a green, however low Auctionator's floor is, and nothing without a price at all
+    unlisted.livePrice = 100
+    assert.is_nil((MakeSpace.Verdict.Evaluate(unlisted, state)))
+    unlisted.livePrice = nil
+    assert.is_nil((MakeSpace.Verdict.Evaluate(unlisted, state)))
+    local text = table.concat(MakeSpace.Verdict.SellAtVendorFacts(unlisted), "\n")
+    assert.is_truthy(text:find("no verdict", 1, true))
     MakeSpace.Data.AuctionVariantCeiling = nil
   end)
 
@@ -3171,6 +3206,7 @@ describe("Auction price per version of an item", function()
     MakeSpace.Data.AuctionVariantCeiling = nil
   end)
 
+  -- A version the scan has no price for, with nothing from Auctionator either, stays silent.
   it("an item marked as having versions but none priced stays silent", function()
     MakeSpace.Data.AuctionPriceCeiling = { [777010] = 800 }
     MakeSpace.Data.AuctionVariantCeiling = { [777010] = {} }
@@ -3251,19 +3287,6 @@ describe("Tradable items the auction house may value more than a vendor", functi
     return item
   end
 
-  it("with price data over 14 days old, a tradeable green rests on nothing and stays silent", function()
-    MakeSpace.Data.AuctionPriceCeiling = { [16645] = 20 }
-    local old = { level = 30, professionNames = {}, professionsKnown = true, priceAgeDays = 15 }
-    local fresh = { level = 30, professionNames = {}, professionsKnown = true, priceAgeDays = 14 }
-    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(manual(), fresh)))
-    assert.is_nil((MakeSpace.Verdict.Evaluate(manual(), old)))
-    -- an item that cannot be sold at auction never depended on the data
-    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(manual({ isBound = true, bindType = 4 }), old)))
-    -- a fresh Auctionator price does not depend on the snapshot either
-    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(manual({ livePrice = 20, liveAge = 0 }), old)))
-    MakeSpace.Data.AuctionPriceCeiling = nil
-  end)
-
   it("a finished quest item stays green when the auction pays about the vendor price", function()
     MakeSpace.Data.AuctionPriceCeiling = { [16645] = 20 }
     assert.are.equal("green", (MakeSpace.Verdict.Evaluate(manual(), state)))
@@ -3274,7 +3297,7 @@ describe("Tradable items the auction house may value more than a vendor", functi
     assert.is_nil((MakeSpace.Verdict.Evaluate(manual(), state)))
     local trace = MakeSpace.Verdict.Trace(manual(), state)
     assert.are.equal("quest_objective_done", trace[1].rule)
-    assert.is_truthy(trace[1].blockedBy:find("auction up to 8s", 1, true))
+    assert.is_truthy(trace[1].blockedBy:find("auction about 8s", 1, true))
   end)
 
   it("a stackable is judged by the stack: 4c vendor and 1s 75c auction is no green", function()
@@ -3282,7 +3305,7 @@ describe("Tradable items the auction house may value more than a vendor", functi
     local blackmouth = manual({ sellPrice = 4, maxStack = 20, count = 7 })
     local verdict, _, _, _, _, _, note = MakeSpace.Verdict.Evaluate(blackmouth, state)
     assert.is_nil(verdict)
-    assert.are.equal("Vendor 4c, auction up to 2s", note)
+    assert.are.equal("Vendor 4c, auction about 2s", note)
     -- a single item is judged by itself: 1s 75c for a 4c item is still a trip worth making
     assert.is_nil((MakeSpace.Verdict.Evaluate(manual({ sellPrice = 4 }), state)))
   end)
@@ -3290,16 +3313,37 @@ describe("Tradable items the auction house may value more than a vendor", functi
   it("a stackable that auctions for about the vendor price is still green", function()
     MakeSpace.Data.AuctionPriceCeiling = { [16645] = 40 }
     assert.are.equal("green", (MakeSpace.Verdict.Evaluate(manual({ sellPrice = 30, maxStack = 20 }), state)))
-    -- 50c is 20c more apiece, 4s over a stack: worth listing
-    MakeSpace.Data.AuctionPriceCeiling = { [16645] = 50 }
+    -- 70c is 40c more apiece, 8s over a stack: worth listing
+    MakeSpace.Data.AuctionPriceCeiling = { [16645] = 70 }
     assert.is_nil((MakeSpace.Verdict.Evaluate(manual({ sellPrice = 30, maxStack = 20 }), state)))
+  end)
+
+  it("a green is dropped for an item the scan prices over the cap, and says so", function()
+    MakeSpace.Data.AuctionPriceCeiling = {}
+    MakeSpace.Data.AuctionAboveCap = { [16645] = true }
+    local verdict, _, _, _, _, _, note = MakeSpace.Verdict.Evaluate(manual(), state)
+    MakeSpace.Data.AuctionAboveCap = nil
+    assert.is_nil(verdict)
+    assert.is_truthy(note and note:find("auction over", 1, true))
+  end)
+
+  it("one listing of an item can hold a green back when it is dear, and never gives one", function()
+    MakeSpace.Data.AuctionPriceCeiling = {}
+    MakeSpace.Data.AuctionLone = { [16645] = 5000 }
+    local verdict, _, _, _, _, _, note = MakeSpace.Verdict.Evaluate(manual(), state)
+    assert.is_nil(verdict)
+    assert.is_truthy(note and note:find("listed at", 1, true))
+    -- a cheap lone listing is not a price: the other rules decide, as with no price at all
+    MakeSpace.Data.AuctionLone = { [16645] = 3 }
+    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(manual(), state)))
+    MakeSpace.Data.AuctionLone = nil
   end)
 
   it("a dropped green hands back a note with both prices for the tooltip", function()
     MakeSpace.Data.AuctionPriceCeiling = { [16645] = 800 }
     local verdict, _, _, _, _, _, note = MakeSpace.Verdict.Evaluate(manual(), state)
     assert.is_nil(verdict)
-    assert.are.equal("Vendor 5c, auction up to 8s", note)
+    assert.are.equal("Vendor 5c, auction about 8s", note)
   end)
 
   it("a manual that auctions for about the vendor price has no note", function()
@@ -3312,31 +3356,40 @@ describe("Tradable items the auction house may value more than a vendor", functi
   it("an item with no vendor price says so in the note", function()
     MakeSpace.Data.AuctionPriceCeiling = { [16645] = 800 }
     local _, _, _, _, _, _, note = MakeSpace.Verdict.Evaluate(manual({ sellPrice = 0 }), state)
-    assert.are.equal("No vendor price, auction up to 8s", note)
+    assert.are.equal("No vendor price, auction about 8s", note)
   end)
 
   it("an unknown market gives no price note, since there is no price to show", function()
     MakeSpace.Data.AuctionPriceCeiling = { [16645] = 800 }
-    MakeSpace.Data.AuctionMarketMissing = true
+    MakeSpace.Data.AuctionPricesMissing = true
     local _, _, _, _, _, _, note = MakeSpace.Verdict.Evaluate(manual(), state)
-    MakeSpace.Data.AuctionMarketMissing = nil
+    MakeSpace.Data.AuctionPricesMissing = nil
     assert.is_nil(note)
   end)
 
   it("a finished quest item gets no green when the player's market is unknown", function()
     MakeSpace.Data.AuctionPriceCeiling = { [16645] = 20 }
-    MakeSpace.Data.AuctionMarketMissing = true
+    MakeSpace.Data.AuctionPricesMissing = true
     local verdict = MakeSpace.Verdict.Evaluate(manual(), state)
     local trace = MakeSpace.Verdict.Trace(manual(), state)
-    MakeSpace.Data.AuctionMarketMissing = nil
+    MakeSpace.Data.AuctionPricesMissing = nil
     assert.is_nil(verdict)
-    assert.is_truthy(trace[1].blockedBy:find("your region and faction", 1, true))
+    assert.is_truthy(trace[1].blockedBy:find("no recent auction prices", 1, true))
+  end)
+
+  it("marks an item that waits only for an auction price, and not one that has none to wait for", function()
+    MakeSpace.Data.AuctionPricesMissing = true
+    assert.are.equal(true, MakeSpace.Verdict.Judge(manual(), state).waitingForPrices)
+    MakeSpace.Data.AuctionPricesMissing = nil
+    MakeSpace.Data.AuctionPriceCeiling = { [16645] = 20 }
+    assert.is_nil(MakeSpace.Verdict.Judge(manual(), state).waitingForPrices)
+    MakeSpace.Data.AuctionPriceCeiling = nil
   end)
 
   it("an item that cannot be listed stays green even when the market is unknown", function()
-    MakeSpace.Data.AuctionMarketMissing = true
+    MakeSpace.Data.AuctionPricesMissing = true
     local verdict = MakeSpace.Verdict.Evaluate(manual({ isBound = true }), state)
-    MakeSpace.Data.AuctionMarketMissing = nil
+    MakeSpace.Data.AuctionPricesMissing = nil
     assert.are.equal("green", verdict)
   end)
 
@@ -3434,7 +3487,7 @@ describe("The limit has no cliffs", function()
     local verdict, _, _, _, _, _, note = MakeSpace.Verdict.Evaluate(good, state)
     MakeSpace.Data.ReagentProfessions, MakeSpace.Data.AuctionPriceCeiling = savedReagents, savedPrices
     assert.is_nil(verdict)
-    assert.are.equal("Vendor 1s, auction up to 9s", note)
+    assert.are.equal("Vendor 1s, auction about 9s", note)
   end)
 end)
 
@@ -3613,7 +3666,7 @@ describe("Reagents only used by professions you lack", function()
   it("shows the vendor and auction prices when the auction is worth it", function()
     withData({ AuctionPriceCeiling = { [8001] = 800 } }, function()
       local _, reason, _, _, _, _, note = MakeSpace.Verdict.Evaluate(item(), player(TWO))
-      assert.are.equal("Vendor 1s, auction up to 8s", note)
+      assert.are.equal("Vendor 1s, auction about 8s", note)
       assert.are.equal("Only used by professions you don't have", reason)
     end)
     withData(nil, function()
@@ -3649,7 +3702,7 @@ describe("Reagents only used by professions you lack", function()
       local verdict, reason, _, _, _, _, note = MakeSpace.Verdict.Evaluate(small, player(TWO))
       assert.are.equal("green", verdict)
       assert.are.equal("Not your profession, worth very little", reason)
-      -- the old reading is shown instead of the snapshot's 8s
+      -- the old reading is shown instead of the scan's 8s
       assert.are.equal("Vendor 20c, auction about 26c", note)
     end)
   end)
@@ -3684,7 +3737,7 @@ describe("Reagents only used by professions you lack", function()
         assert.are.equal("green", verdict)
         assert.are.equal("Not your profession, worth very little", reason)
         assert.are.equal("other_profession_reagent", rule)
-        assert.are.equal("Vendor 2c, auction up to 8c", note)
+        assert.are.equal("Vendor 2c, auction about 8c", note)
       end)
     end)
 
@@ -3712,7 +3765,7 @@ describe("Reagents only used by professions you lack", function()
     end)
 
     it("an item a vendor sells for the profession's own use stays protected", function()
-      withData({ AuctionPriceCeiling = { [8001] = 8 }, VendorReagents = { [8001] = { 171 } } }, function()
+      withData({ AuctionPriceCeiling = { [8001] = 40 }, VendorReagents = { [8001] = { 171 } } }, function()
         assert.is_truthy((MakeSpace.Verdict.Evaluate(cheap, player(TWO))) ~= "green")
       end)
     end)
@@ -4036,7 +4089,7 @@ describe("Old Auctionator readings only ever block", function()
     assert.are.equal("Vendor 10c, auction about 50s", note)
   end)
 
-  it("a two-day-old high reading with no snapshot price blocks too", function()
+  it("a two-day-old high reading with no scanned price blocks too", function()
     local verdict = evaluate(thread({ livePrice = 5000, liveAge = 2 }))
     assert.is_nil(verdict)
   end)
@@ -4049,7 +4102,7 @@ describe("Old Auctionator readings only ever block", function()
   it("an old reading at the oldest age still used blocks when high and never makes a green", function()
     local age = MakeSpace.Live and MakeSpace.Live.MAX_STALE_DAYS or 14
     assert.is_nil((evaluate(thread({ stalePrice = 5000, staleAge = age }))))
-    -- low, it is only as good as the snapshot-free default for a vendor reagent: the same green as with no price
+    -- low, it is only as good as the no-price default for a vendor reagent: the same green as with no price
     assert.are.equal((evaluate(thread({}))), (evaluate(thread({ stalePrice = 10, staleAge = age }))))
   end)
 end)
@@ -4071,7 +4124,7 @@ describe("Green gear the auction pays well for", function()
     assert.is_nil(heading.detail)
   end)
 
-  it("shows the price line under it when the price is the shipped snapshot's", function()
+  it("shows the price line under it when the price is the scan's", function()
     local item = { id = 42001, classID = 4, subClassID = 2, quality = 2, itemLevel = 20,
       reqLevel = 18, sellPrice = 300, count = 1, isBound = false,
       equippedInSlots = { { quality = 2, itemLevel = 25 } } }
@@ -4082,7 +4135,7 @@ describe("Green gear the auction pays well for", function()
     MakeSpace.Data.AuctionPriceCeiling = saved
     assert.are.equal("yellow", verdict)
     assert.are.equal("Consider auctioning", heading.title)
-    assert.are.equal("Vendor 3s, auction up to 50s", heading.detail)
+    assert.are.equal("Vendor 3s, auction about 50s", heading.detail)
   end)
 end)
 
@@ -4105,7 +4158,7 @@ describe("Price text when a price addon already shows the price", function()
 
   -- The addon's tooltip shows its own reading whatever number Make Space judged by, so
   -- a reading that was not used (a lowball, a lone one, an old one) still shows there.
-  it("a hint on the snapshot's price drops the price when the addon has a reading it did not use", function()
+  it("a hint on the scan's price drops the price when the addon has a reading it did not use", function()
     local verdict, heading = hintFor({ livePrice = 100, liveAge = 0 })
     assert.are.equal("yellow", verdict)
     assert.are.equal("Consider auctioning", heading.title)
@@ -4119,7 +4172,7 @@ describe("Price text when a price addon already shows the price", function()
 
   it("with no reading at all the price stays, since nothing else shows it", function()
     local _, heading = hintFor({})
-    assert.are.equal("Vendor 3s, auction up to 50s", heading.detail)
+    assert.are.equal("Vendor 3s, auction about 50s", heading.detail)
   end)
 
   it("flags the price line as shown by the addon for a reading that was not the number used", function()
@@ -4130,9 +4183,9 @@ describe("Price text when a price addon already shows the price", function()
       for k, v in pairs(fields) do potion[k] = v end
       return MakeSpace.Verdict.Judge(potion, { level = 48, playerClass = "WARRIOR", professionNames = {}, professionSkillLines = {} })
     end
-    -- a lone reading is not quoted, the snapshot is, but the addon still shows its own
+    -- a lone lowball reading is not quoted, the scan is, but the addon still shows its own
     local lone = judge({ livePrice = 900, liveAge = 0, liveSteady = false })
-    assert.is_truthy(lone.auctionNote and lone.auctionNote:find("auction up to", 1, true))
+    assert.is_truthy(lone.auctionNote and lone.auctionNote:find("auction about", 1, true))
     assert.is_true(lone.auctionNoteLive)
     assert.is_truthy(not judge({}).auctionNoteLive)
     MakeSpace.Data.AuctionPriceCeiling = saved
@@ -4149,15 +4202,15 @@ describe("Live prices from Auctionator", function()
   end
   local state = { level = 20, professionNames = {}, professionsKnown = true }
 
-  local function withSnapshot(prices, fn)
-    local saved, missing = MakeSpace.Data.AuctionPriceCeiling, MakeSpace.Data.AuctionMarketMissing
+  local function withPrices(prices, fn)
+    local saved, missing = MakeSpace.Data.AuctionPriceCeiling, MakeSpace.Data.AuctionPricesMissing
     MakeSpace.Data.AuctionPriceCeiling = prices
     fn()
-    MakeSpace.Data.AuctionPriceCeiling, MakeSpace.Data.AuctionMarketMissing = saved, missing
+    MakeSpace.Data.AuctionPriceCeiling, MakeSpace.Data.AuctionPricesMissing = saved, missing
   end
 
   it("makes green gear green when the live price is close to the vendor price, and says about", function()
-    withSnapshot({}, function()
+    withPrices({}, function()
       local verdict, reason, _, _, rule = MakeSpace.Verdict.Evaluate(boe({ livePrice = 400 }), state)
       assert.are.equal("green", verdict)
       assert.are.equal("Vendor 3s, auction about 4s", reason)
@@ -4165,29 +4218,29 @@ describe("Live prices from Auctionator", function()
     end)
   end)
 
-  it("covers gear the snapshot has no price for", function()
-    withSnapshot({}, function()
+  it("covers gear the scan has no price for", function()
+    withPrices({}, function()
       assert.is_nil((MakeSpace.Verdict.Evaluate(boe(), state)))
       assert.are.equal("green", (MakeSpace.Verdict.Evaluate(boe({ livePrice = 350 }), state)))
     end)
   end)
 
-  it("works without any snapshot for the player's market", function()
-    withSnapshot(nil, function()
-      MakeSpace.Data.AuctionMarketMissing = true
+  it("works without any scan for the player's market", function()
+    withPrices(nil, function()
+      MakeSpace.Data.AuctionPricesMissing = true
       assert.is_nil((MakeSpace.Verdict.Evaluate(boe(), state)))
       assert.are.equal("green", (MakeSpace.Verdict.Evaluate(boe({ livePrice = 350 }), state)))
     end)
   end)
 
   it("gives no green when the live price is well above the vendor price", function()
-    withSnapshot({}, function()
+    withPrices({}, function()
       assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(boe({ livePrice = 900 }), state)))
     end)
   end)
 
   it("judges blue gear on a live price, but never white or epic", function()
-    withSnapshot({}, function()
+    withPrices({}, function()
       assert.is_nil((MakeSpace.Verdict.Evaluate(boe({ quality = 1, livePrice = 350 }), state)))
       local worn = { { quality = 4, itemLevel = 25 } }
       assert.are.equal("green", (MakeSpace.Verdict.Evaluate(boe({ quality = 3, livePrice = 350, equippedInSlots = worn }), state)))
@@ -4197,7 +4250,7 @@ describe("Live prices from Auctionator", function()
   end)
 
   it("keeps the upgrade check and the Enchanting check for live prices", function()
-    withSnapshot({}, function()
+    withPrices({}, function()
       local upgrade = boe({ quality = 3, livePrice = 350, equippedInSlots = { { quality = 2, itemLevel = 10 } } })
       assert.is_nil((MakeSpace.Verdict.Evaluate(upgrade, state)))
       local enchanter = { level = 20, professionNames = { Enchanting = true }, professionsKnown = true }
@@ -4208,73 +4261,33 @@ describe("Live prices from Auctionator", function()
   end)
 
   it("never greens a soulbound or protected item from a live price", function()
-    withSnapshot({}, function()
+    withPrices({}, function()
       assert.is_nil((MakeSpace.Verdict.Evaluate(boe({ isBound = true, livePrice = 350 }), state)))
     end)
   end)
 
-  it("a versioned item may use a live price to go below the snapshot, but only to a floor of 60% of it", function()
-    withSnapshot({}, function()
-      local function versions(price) return { [42001] = { ["12744"] = price, ["12745"] = price, ["12746"] = price } } end
-      -- snapshot 800: floor 480. Auctionator's 350 (the cheapest version) is lifted to 4s 80c, under the 5s 20c limit
-      MakeSpace.Data.AuctionVariantCeiling = versions(800)
-      local verdict, reason = MakeSpace.Verdict.Evaluate(boe({ bonusKey = "12744", livePrice = 350 }), state)
-      assert.are.equal("green", verdict)
-      assert.are.equal("Vendor 3s, auction up to 4s 80c", reason)
-      -- snapshot 2000: floor 1200 is over the limit however low Auctionator says
-      MakeSpace.Data.AuctionVariantCeiling = versions(2000)
-      assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(boe({ bonusKey = "12744", livePrice = 100 }), state)))
-      -- a live price above the floor counts as it is
-      MakeSpace.Data.AuctionVariantCeiling = versions(900)
-      assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(boe({ bonusKey = "12744", livePrice = 1500 }), state)))
-      MakeSpace.Data.AuctionVariantCeiling = nil
-    end)
-  end)
-
-  it("explains in /makespace why how a live price was used on a versioned item", function()
-    withSnapshot({}, function()
-      MakeSpace.Data.AuctionVariantCeiling = { [42001] = { ["12744"] = 900, ["12745"] = 900, ["12746"] = 900 } }
-      local facts = table.concat(MakeSpace.Verdict.SellAtVendorFacts(boe({ bonusKey = "12744", livePrice = 350 }), state), "\n")
-      assert.is_truthy(facts:find("cheapest version", 1, true))
-      assert.is_truthy(facts:find("60%", 1, true))
-      MakeSpace.Data.AuctionVariantCeiling = nil
-    end)
-  end)
-
-  it("with no snapshot price a live price decides nothing for a versioned item", function()
-    withSnapshot({}, function()
+  it("with no scanned price a live price decides nothing for a versioned item", function()
+    withPrices({}, function()
       assert.is_nil((MakeSpace.Verdict.Evaluate(boe({ bonusKey = "12744", livePrice = 350 }), state)))
     end)
   end)
 
-  it("ignores a live price far below the snapshot, since it may be a lowball", function()
-    withSnapshot({ [42001] = 2000 }, function()
+  it("ignores a live price far below the scan, since it may be a lowball", function()
+    withPrices({ [42001] = 2000 }, function()
       assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(boe({ livePrice = 350 }), state)))
       local facts = table.concat(MakeSpace.Verdict.SellAtVendorFacts(boe({ livePrice = 350 }), state), "\n")
       assert.is_truthy(facts:find("lowball", 1, true))
     end)
   end)
 
-  it("needs a price seen today or yesterday when the snapshot has nothing to compare", function()
-    withSnapshot({}, function()
-      assert.are.equal("green", (MakeSpace.Verdict.Evaluate(boe({ livePrice = 350, liveAge = 1 }), state)))
-      assert.is_nil((MakeSpace.Verdict.Evaluate(boe({ livePrice = 350, liveAge = 2 }), state)))
-      local noAge = boe({ livePrice = 350 })
-      noAge.liveAge = nil
-      assert.is_nil((MakeSpace.Verdict.Evaluate(noAge, state)))
-      local facts = table.concat(MakeSpace.Verdict.SellAtVendorFacts(boe({ livePrice = 350, liveAge = 3 }), state), "\n")
-      assert.is_truthy(facts:find("over a day old", 1, true))
-    end)
-  end)
-
-  it("accepts a price up to 3 days old when the snapshot is in the same range", function()
-    withSnapshot({ [42001] = 400 }, function()
+  it("accepts a price up to 3 days old when the scan is in the same range", function()
+    withPrices({ [42001] = 400 }, function()
       assert.are.equal("green", (MakeSpace.Verdict.Evaluate(boe({ livePrice = 350, liveAge = 3 }), state)))
     end)
   end)
 
-  it("trusts a live price far below the snapshot when the recent days agree on it", function()
-    withSnapshot({ [42001] = 2000 }, function()
+  it("trusts a live price far below the scan when the recent days agree on it", function()
+    withPrices({ [42001] = 2000 }, function()
       assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(boe({ livePrice = 350 }), state)))
       assert.are.equal("green", (MakeSpace.Verdict.Evaluate(boe({ livePrice = 350, liveSteady = true }), state)))
       local facts = table.concat(MakeSpace.Verdict.SellAtVendorFacts(boe({ livePrice = 350, liveSteady = true }), state), "\n")
@@ -4282,31 +4295,31 @@ describe("Live prices from Auctionator", function()
     end)
   end)
 
-  it("falls back to the snapshot rules when the live price is ignored", function()
-    withSnapshot({ [42001] = 900 }, function()
-      -- 250 is below half of 900, so the snapshot (900, too much) decides: no green
+  it("falls back to the scan rules when the live price is ignored", function()
+    withPrices({ [42001] = 900 }, function()
+      -- 250 is below half of 900, so the scan (900, too much) decides: no green
       assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(boe({ livePrice = 250 }), state)))
     end)
-    withSnapshot({ [42001] = 400 }, function()
+    withPrices({ [42001] = 400 }, function()
       -- 250 is not below half of 400, so it is trusted
       local _, reason = MakeSpace.Verdict.Evaluate(boe({ livePrice = 250 }), state)
       assert.are.equal("Vendor 3s, auction about 2s 50c", reason)
     end)
   end)
 
-  it("a live price above the snapshot can drop a green the snapshot allowed", function()
-    withSnapshot({ [42001] = 400 }, function()
+  it("a live price above the scan can drop a green the scan allowed", function()
+    withPrices({ [42001] = 400 }, function()
       assert.are.equal("green", (MakeSpace.Verdict.Evaluate(boe(), state)))
       assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(boe({ livePrice = 1500 }), state)))
     end)
   end)
 
-  it("tells the live price from the snapshot in the tooltip note", function()
+  it("tells the live price from the scan in the tooltip note", function()
     local manual = { id = 16645, classID = 12, quality = 1, count = 1, sellPrice = 5, isBound = false,
       bindType = 0, questItemQuestIDs = { 7 }, allQuestObjectivesCompleted = true }
-    withSnapshot({ [16645] = 800 }, function()
-      local _, _, _, _, _, _, snapshotNote = MakeSpace.Verdict.Evaluate(manual, state)
-      assert.are.equal("Vendor 5c, auction up to 8s", snapshotNote)
+    withPrices({ [16645] = 800 }, function()
+      local _, _, _, _, _, _, scanNote = MakeSpace.Verdict.Evaluate(manual, state)
+      assert.are.equal("Vendor 5c, auction about 8s", scanNote)
       manual.livePrice = 800
       local _, _, _, _, _, _, liveNote = MakeSpace.Verdict.Evaluate(manual, state)
       assert.are.equal("Vendor 5c, auction about 8s", liveNote)
@@ -4647,7 +4660,7 @@ describe("Recipes for a profession you do not have", function()
       assert.are.equal("yellow", verdict)
       assert.are.equal("You don't have this profession", reason)
       assert.is_nil(heading.detail)
-      assert.are.equal("Vendor 30c, auction up to 50s", note)
+      assert.are.equal("Vendor 30c, auction about 50s", note)
     end)
   end)
 
@@ -4809,9 +4822,9 @@ describe("A completed quest item that no vendor buys", function()
 
   it("is still held back with no price data at all", function()
     withPrices(nil, function()
-      MakeSpace.Data.AuctionMarketMissing = true
+      MakeSpace.Data.AuctionPricesMissing = true
       local verdict = MakeSpace.Verdict.Evaluate(questItem(), state)
-      MakeSpace.Data.AuctionMarketMissing = nil
+      MakeSpace.Data.AuctionPricesMissing = nil
       assert.is_nil(verdict)
     end)
   end)

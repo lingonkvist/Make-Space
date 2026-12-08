@@ -1,7 +1,6 @@
 -- MakeSpace: what the auction house pays for an item, as the verdict reads it.
 -- Pure, like the verdict. Joins the limit curves (src/curves.lua), live prices
--- (src/live.lua) and the shipped snapshot (data/auction_prices_*.lua, one file per
--- market) into one answer per item:
+-- (src/live.lua) and the player's own scan (src/scan.lua) into one answer per item:
 --   CeilingFor    the price to judge by, and where it came from
 --   SellLimit     the most it may pay and still read as "just vendor it"
 --   Blocker       why a green must not stand (auction pays more)
@@ -63,9 +62,12 @@ end
 -- very different prices, so when the data lists versions only the player's own
 -- counts: a version with no price gives nothing (it may be the rare, expensive
 -- one), never the item's price.
--- @return number|nil ceiling, string source ("version", "item", "scan" or "unknown"; "scan"
--- is an item's price from the player's own scan)
-local function snapshotCeilingFor(item)
+-- An item whose price in the scan is over the cap has no price of its own, only a mark in
+-- AuctionAboveCap. It is read as at least the cap: dear, so a green never stands on it.
+local ABOVE_CAP_COPPER = 50000
+
+-- @return number|nil ceiling, string source ("version", "scan", "lone", "overcap" or "unknown")
+local function scanCeilingFor(item)
   local data = MakeSpace.Data or {}
   local versions = data.AuctionVariantCeiling and data.AuctionVariantCeiling[item.id]
   if versions then
@@ -74,55 +76,58 @@ local function snapshotCeilingFor(item)
     return nil, "unknown"
   end
   local prices = data.AuctionPriceCeiling
-  return prices and prices[item.id], data.AuctionFromScan and "scan" or "item"
+  local price = prices and prices[item.id]
+  if price then return price, "scan" end
+  -- One listing: what one seller asks. It can keep a green away, never give one.
+  local lone = data.AuctionLone and data.AuctionLone[item.id]
+  if lone then return lone, "lone" end
+  if data.AuctionAboveCap and data.AuctionAboveCap[item.id] then return ABOVE_CAP_COPPER, "overcap" end
+  return nil, "scan"
 end
 
--- A fresh price from the player's own auction house (item.livePrice, set only when
--- Auctionator saw the item in the last few days). It is the lowest listing, so one
--- cheap listing can make an item look worth less than it is: a live price far below
--- the snapshot's cheap end is not trusted, and the careful snapshot rules decide.
+--- The player has no recent scan: with no live price either, nothing is known about what
+-- a tradeable item sells for, so none is called safe (see `Scan.UseOwnPrices`).
+local function pricesMissing()
+  return MakeSpace.Data ~= nil and MakeSpace.Data.AuctionPricesMissing == true
+end
+
+-- A fresh price from Auctionator or TSM (item.livePrice, set only when it saw the item in
+-- the last few days). It is the lowest listing, so one cheap listing can make an item look
+-- worth less than it is: a live price far below the player's own scan is not trusted,
+-- unless several days agree on it, and the careful scan rules decide.
 local LIVE_LOWBALL_FRACTION = 0.5
--- Days: a live price with no snapshot price next to it must be this fresh.
-local LIVE_UNBACKED_MAX_AGE_DAYS = 1
 
 --- The live price to use for this item, or nil.
 -- @return number|nil price, string|nil why it was not used (for /makespace why)
 local function liveCeiling(item)
   local live = item.livePrice
   if type(live) ~= "number" or live <= 0 then return nil end
-  local snapshot, source = snapshotCeilingFor(item)
-  local backed = snapshot and source ~= "unknown"
-  -- Without a snapshot price to compare against, only a very fresh price counts.
-  if not backed and (type(item.liveAge) ~= "number"
-      or item.liveAge > LIVE_UNBACKED_MAX_AGE_DAYS) then
+  local scanned, source = scanCeilingFor(item)
+  -- (a versioned item is not ignored here: ceilingFor never lets a live price judge it)
+  if scanned and (source == "scan" or source == "overcap") and not item.bonusKey and not item.liveSteady
+      and live < scanned * LIVE_LOWBALL_FRACTION then
     return nil, "live price " .. MakeSpace.Verdict.FormatMoney(live)
-        .. " is not confirmed by the snapshot and is over a day old, so it is ignored"
-  end
-  -- (a versioned item is not ignored here: its live price is floored in ceilingFor)
-  -- A price that several recent days agree on (item.liveSteady) is the market's
-  -- own, not a one-off lowball, even when it differs from the snapshot.
-  if backed and not item.bonusKey and not item.liveSteady and live < snapshot * LIVE_LOWBALL_FRACTION then
-    return nil, "live price " .. MakeSpace.Verdict.FormatMoney(live)
-        .. " is far below the snapshot (" .. MakeSpace.Verdict.FormatMoney(snapshot)
+        .. " is far below your scan (" .. MakeSpace.Verdict.FormatMoney(scanned)
         .. "), so it may be a lowball and is ignored"
   end
   return live
 end
 
--- A version's snapshot price is the pricey end of that version (75th percentile,
--- build_auction_prices.py), kept on purpose to be careful. Its cheap end is roughly
--- this fraction of it. A live price can lower a versioned item's ceiling to this
--- floor and no further, since Auctionator's price is the cheapest version's.
-local VERSION_FLOOR_FRACTION = 0.6
+--- Does a price addon (Auctionator or TradeSkillMaster) have a reading for this item,
+-- fresh or old? Its tooltip lines show that reading whatever number Make Space judged by,
+-- so a price repeated under the hint adds nothing.
+local function addonShowsPrice(item)
+  return type(item.livePrice) == "number" or type(item.stalePrice) == "number"
+end
 
--- Versions the data must list before the dearest of them stands in for a
--- version it has no price for. A handful of listed versions means the market
--- was seen well; a single one proves nothing about the rest.
+-- Versions the scan must list before the dearest of them stands in for a version it has no
+-- price for. A handful of listed versions means the market was seen well; a single one
+-- proves nothing about the rest.
 local MIN_LISTED_VERSIONS = 3
 
---- The dearest listed version of a random-suffix item, for when the data has no
--- price for the player's version. Most such items cost about the same in every
--- version, and the dearest can only keep a green away, never give one.
+--- The dearest listed version of a random-suffix item, for when the scan has no price for
+-- the player's version (it needs 2 listings of its own). Most such items cost about the
+-- same in every version, and the dearest keeps a green away when it is dear.
 -- @return number|nil
 local function dearestVersionCeiling(item)
   local data = MakeSpace.Data or {}
@@ -139,46 +144,54 @@ end
 
 --- A fresh price from Auctionator or TSM is the cheapest version's, so every version of
 -- the item sells for about that much or more. That is enough to say "it may fetch more at
--- auction" for a version the data has no price for, though the dearest version's price is
--- not (it belongs to another version). It need not be steady: the hint only says "look",
--- and `liveCeiling` already refuses a price older than a day when no data backs it.
+-- auction" for a version the scan has no price for, though the dearest version's price is
+-- not (it belongs to another version). It need not be steady: the hint only says "look".
 -- @return number|nil copper
 local function liveFloor(item)
   return (liveCeiling(item))
 end
 
---- Does a price addon (Auctionator or TradeSkillMaster) have a reading for this item,
--- fresh or old? Its tooltip lines show that reading whatever number Make Space judged by,
--- so a price repeated under the hint adds nothing.
-local function addonShowsPrice(item)
-  return type(item.livePrice) == "number" or type(item.stalePrice) == "number"
-end
-
---- The shipped prices are too old to base a green on.
-local function snapshotTooOld(state)
-  local age = state and state.priceAgeDays
-  return type(age) == "number" and age > MakeSpace.Curves.STALE_SNAPSHOT_DAYS
-end
-
--- @return number|nil ceiling, string source ("live", "version", "versions", "item" or "unknown")
+-- @return number|nil ceiling, string source ("live", "version", "versions", "scan", "overcap" or "unknown")
 local function ceilingFor(item)
-  local live = liveCeiling(item)
-  local snapshot, source = snapshotCeilingFor(item)
+  local stored, source = scanCeilingFor(item)
   if source == "unknown" then
     local dearest = dearestVersionCeiling(item)
-    if dearest then snapshot, source = dearest, "versions" end
+    if dearest then stored, source = dearest, "versions" end
   end
-  if not live then return snapshot, source end
-  -- Auctionator files every version of a random-suffix item under one key, so its
-  -- price is the cheapest version's. For a versioned item (the link has bonus ids) it
-  -- may lower the snapshot's price only to a floor (see VERSION_FLOOR_FRACTION). With
-  -- no snapshot price it decides nothing.
-  if item.bonusKey then
-    if not snapshot or source == "unknown" then return snapshot, source end
-    local fraction = (source == "item" or source == "scan") and LIVE_LOWBALL_FRACTION or VERSION_FLOOR_FRACTION
-    return math.max(live, snapshot * fraction), source
+  -- Auctionator files every version of a random-suffix item under one key, so its price
+  -- is the cheapest version's: it says nothing about a version, and never lowers it.
+  if item.bonusKey then return stored, source end
+  local live = liveCeiling(item)
+  if live then return live, "live" end
+  return stored, source
+end
+
+--- Where the price Make Space judges this item by comes from: "auctionator" or "tsm" (a
+-- fresh price from the addon), "scan" (your own scan, in any of its forms), or "none".
+-- Items that cannot be listed have no auction price to speak of: nil.
+local function priceSourceOf(item)
+  if not isTradeable(item) then return nil end
+  local ceiling, source = ceilingFor(item)
+  if not ceiling then return "none" end
+  if source == "live" then return item.liveSource == "tsm" and "tsm" or "auctionator" end
+  return "scan"
+end
+
+--- How many different tradable items come from each source, for the tab.
+-- @param items table  list of items as the scanner gathers them
+-- @return table { auctionator = n, tsm = n, scan = n, none = n }
+local function tallySources(items)
+  local counts = { auctionator = 0, tsm = 0, scan = 0, none = 0 }
+  local seen = {}
+  for _, item in ipairs(items) do
+    local key = tostring(item.id) .. ":" .. tostring(item.bonusKey)
+    if not seen[key] then
+      seen[key] = true
+      local source = priceSourceOf(item)
+      if source then counts[source] = counts[source] + 1 end
+    end
   end
-  return live, "live"
+  return counts
 end
 
 --- What one of this item fetches when sold the better way, careful about the
@@ -189,13 +202,13 @@ local function saleValue(item)
   local vendor = item.sellPrice or 0
   if not isTradeable(item) then return vendor end
   local ceiling, source = ceilingFor(item)
-  if not ceiling or source == "unknown" then return vendor end
+  if not ceiling or source == "unknown" or source == "lone" then return vendor end
   return math.max(vendor, math.floor(MakeSpace.Curves.SaleValue(ceiling, source, MakeSpace.Curves.TypeOf(item))))
 end
 
 --- What one item is worth when loot is weighed against the junk it would replace:
 -- the vendor price, or more when Auctionator has a fresh price that the recent days
--- agree on (see Live.IsSteady), after the auction cut. A snapshot price, a lone
+-- agree on (see Live.IsSteady), after the auction cut. A scanned price, a lone
 -- reading or a versioned item never counts, so the value is never the optimistic
 -- side of a guess.
 -- @return number copper per item
@@ -222,9 +235,11 @@ end
 
 local function priceNote(item, ceiling, source)
   local money = MakeSpace.Verdict.FormatMoney
-  -- A live price is the real price now ("about"); the snapshot is a cheap-end
-  -- ceiling ("up to"); a floor is a lowest price ("from"), so it is rounded down.
-  local approx = (source == "live" or source == "scan") and "about " or source == "floor" and "from " or "up to "
+  -- A live price is the real price now ("about"), and so is the player's own scan; a
+  -- version's price is the pricey end ("up to").
+  local approx = (source == "live" or source == "scan") and "about " or source == "overcap" and "over "
+      or source == "lone" and "listed at " or source == "floor" and "from " or "up to "
+  -- A floor is a lowest price, so it is rounded down.
   if source == "floor" then
     ceiling = ceiling < COPPER_PER_SILVER and ceiling or math.floor(ceiling / COPPER_PER_SILVER) * COPPER_PER_SILVER
   end
@@ -236,7 +251,7 @@ end
 --- The dearest price Auctionator has shown for this item, however old or
 -- unconfirmed. It is never trusted to say an item is cheap, but it is enough to
 -- say it might not be: a green waits for a price that may be high, even when
--- that price is a week old or the snapshot has nothing to back it.
+-- that price is a week old or the scan has nothing to back it.
 local function dearestReading(item)
   local reading
   for _, price in ipairs({ item.livePrice or 0, item.stalePrice or 0 }) do
@@ -255,17 +270,12 @@ end
 local function blocker(item, state)
   if not isTradeable(item) then return nil end
   local ceiling, source = ceilingFor(item)
-  if source ~= "live" and snapshotTooOld(state) then
-    return "the price data is over " .. MakeSpace.Curves.STALE_SNAPSHOT_DAYS .. " days old"
-  end
-  if source ~= "live" and MakeSpace.Data and MakeSpace.Data.AuctionMarketMissing then
-    return "no auction prices for your region and faction"
-  end
+  if source ~= "live" and pricesMissing() then return MakeSpace.Auction.MISSING_PRICES_REASON end
   if source == "unknown" then
     return "this version may sell for more at auction"
   end
   -- A reading the price rules did not trust (older than a few days, or not
-  -- backed by the snapshot) still blocks when it is high, never when it is low.
+  -- backed by the scan) still blocks when it is high, never when it is low.
   local reading = dearestReading(item)
   if reading and (not ceiling or reading > ceiling)
       and reading > sellLimit(item, "live", state) then
@@ -283,7 +293,7 @@ local MIN_LISTING_PER_ITEM = 50
 
 --- An old Auctionator price (too old to judge a green by) that is still clearly
 -- under the listing limit, even raised for its age: the item is cheap, so the
--- hint to auction it can go, and its price is shown in place of the snapshot's.
+-- hint to auction it can go, and its price is shown in place of the scan's.
 -- Never gives a green by itself.
 local function staleSaysCheap(item, state)
   local price = item.stalePrice
@@ -304,7 +314,7 @@ end
 local function priceLine(item, state)
   if not isTradeable(item) then return nil end
   local ceiling, source = ceilingFor(item)
-  -- Your own auction house's old reading beats the snapshot's other-realm ceiling:
+  -- Your own auction house's old reading beats the scan's price:
   -- show it, and say the auction is not worth it.
   if source ~= "live" and staleSaysCheap(item, state) then
     return priceNote(item, item.stalePrice, "live"), true, true
@@ -315,7 +325,7 @@ local function priceLine(item, state)
       and reading > sellLimit(item, "live", state) then
     return priceNote(item, reading, "live"), nil, true
   end
-  if source ~= "live" and MakeSpace.Data and MakeSpace.Data.AuctionMarketMissing then return nil end
+  if source ~= "live" and pricesMissing() then return nil end
   if not ceiling or source == "unknown" then return nil end
   if ceiling >= MIN_LISTING_PER_ITEM
       and ceiling > sellLimit(item, source, state) then
@@ -335,35 +345,39 @@ local function slotValueIfKnown(item, state)
   if not isTradeable(item) then return vendor * count end
   local ceiling, source = ceilingFor(item)
   -- An old but clearly low reading from your own auction house stands in for
-  -- the snapshot, raised for its age. What is at stake is bounded by the
+  -- the scan, raised for its age. What is at stake is bounded by the
   -- worth-little bar the caller compares this with.
   if source ~= "live" and staleSaysCheap(item, state) then
     local raised = item.stalePrice * MakeSpace.Curves.Uncertainty("item", MakeSpace.Curves.TypeOf(item), item.staleAge)
     return math.max(vendor, raised) * count
   end
-  if source ~= "live" and snapshotTooOld(state) then return nil end
-  if source ~= "live" and MakeSpace.Data and MakeSpace.Data.AuctionMarketMissing then return nil end
+  if source ~= "live" and pricesMissing() then return nil end
   if not ceiling or source == "unknown" then return nil end
   local padded = ceiling * MakeSpace.Curves.Uncertainty(source, MakeSpace.Curves.TypeOf(item),
       state and state.priceAgeDays)
   return math.max(vendor, padded) * count
 end
 
+MakeSpace.Auction.MISSING_PRICES_REASON =
+    "no recent auction prices (scan the auction house, or use Auctionator or TradeSkillMaster)"
+MakeSpace.Auction.ABOVE_CAP_COPPER = ABOVE_CAP_COPPER
 MakeSpace.Auction.IsTradeable = isTradeable
 MakeSpace.Auction.SellLimit = sellLimit
-MakeSpace.Auction.LiveFloor = liveFloor
 MakeSpace.Auction.AddonShowsPrice = addonShowsPrice
 MakeSpace.Auction.BonusKey = bonusKey
-MakeSpace.Auction.SnapshotCeilingFor = snapshotCeilingFor
+MakeSpace.Auction.LiveFloor = liveFloor
+MakeSpace.Auction.ScanCeilingFor = scanCeilingFor
 MakeSpace.Auction.LiveCeiling = liveCeiling
 MakeSpace.Auction.CeilingFor = ceilingFor
+MakeSpace.Auction.PriceSourceOf = priceSourceOf
+MakeSpace.Auction.TallySources = tallySources
 MakeSpace.Auction.SaleValue = saleValue
 MakeSpace.Auction.SteadyValue = steadyValue
 MakeSpace.Auction.PriceNote = priceNote
 MakeSpace.Auction.Blocker = blocker
 --- The same price line, but a live Auctionator price counts only when it has held
 -- steady (see Live.IsSteady). A lone reading is dropped, so the line falls back
--- to the shipped snapshot ("up to") or to nothing.
+-- to the player's scan or to nothing.
 local function steadyPriceLine(item, state)
   if item.livePrice and not item.liveSteady then
     local withoutLive = {}
@@ -377,7 +391,6 @@ end
 MakeSpace.Auction.PriceLine = priceLine
 MakeSpace.Auction.SteadyPriceLine = steadyPriceLine
 MakeSpace.Auction.SlotValueIfKnown = slotValueIfKnown
-MakeSpace.Auction.SnapshotTooOld = snapshotTooOld
+MakeSpace.Auction.PricesMissing = pricesMissing
 
 MakeSpace.Auction.LIVE_LOWBALL_FRACTION = LIVE_LOWBALL_FRACTION
-MakeSpace.Auction.VERSION_FLOOR_FRACTION = VERSION_FLOOR_FRACTION

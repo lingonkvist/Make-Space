@@ -1,11 +1,10 @@
 -- MakeSpace: the auction scan (src/scan.lua). Pure parts first, then the driver with a fake client.
 --
--- The golden figures below were computed with the functions of
--- tools/build_auction_prices.py on the same rows, so the in-game scan and the
--- shipped snapshot read a market the same way: same outlier trim, same
--- percentile, same minimum number of listings. The python code needs two
--- auction houses to agree; the scan sees one, so the golden item figures come from
--- running it on that one house twice (the median of two equal figures is the figure).
+-- The golden figures below were computed once with an independent reference script
+-- (the one that built the former shipped price tables) on the same rows, so a change to
+-- the outlier trim, percentile or minimum listings shows up as a changed figure. That
+-- script needed two auction houses to agree; the scan sees one, so the golden item
+-- figures come from running it on that one house twice.
 
 _G.MakeSpace = nil
 dofile("src/auction.lua")
@@ -143,10 +142,10 @@ local function accumulate(rows)
   return acc:Finish()
 end
 
-describe("Scan: reading a market like the snapshot builder", function()
+describe("Scan: reading a market", function()
   local result = accumulate(ROWS)
 
-  it("prices every item the builder prices, to the same copper", function()
+  it("prices every item the reference prices, to the same copper", function()
     for id, price in pairs(GOLDEN_ITEMS) do
       assert.are.equal(price, result.Ceiling[id])
     end
@@ -154,7 +153,8 @@ describe("Scan: reading a market like the snapshot builder", function()
     for _ in pairs(result.Ceiling) do count = count + 1 end
     local expected = 0
     for _ in pairs(GOLDEN_ITEMS) do expected = expected + 1 end
-    assert.are.equal(expected, count)
+    -- and item 300, with 9 listings: priced by its second cheapest (below)
+    assert.are.equal(expected + 1, count)
   end)
 
   it("lists the items over the cap, and gives them no price", function()
@@ -163,7 +163,7 @@ describe("Scan: reading a market like the snapshot builder", function()
     for _, id in ipairs(GOLDEN_ABOVE) do assert.is_truthy(result.AboveCap[id]) end
   end)
 
-  it("prices versions of an item on their own, with the builder's figures", function()
+  it("prices versions of an item on their own, with the reference figures", function()
     for id, versions in pairs(GOLDEN_VARIANTS) do
       for key, price in pairs(versions) do
         assert.are.equal(price, result.Variant[id][key])
@@ -181,9 +181,35 @@ describe("Scan: reading a market like the snapshot builder", function()
     assert.is_truthy(result.Variant[600])
   end)
 
-  it("gives no price for an item with fewer than 10 listings", function()
-    assert.is_nil(result.Ceiling[300])
+  it("prices an item with 2 to 9 listings by the second cheapest, not the cheapest", function()
+    -- item 300 lists 9 times, from 100 up: 101 is the second cheapest
+    assert.are.equal(101, result.Ceiling[300])
     assert.is_nil(result.AboveCap[300])
+  end)
+
+  it("reads the second cheapest of two listings, and one listing as a lone mark only", function()
+    local r = accumulate({
+      { 910, 1, 40, nil }, { 910, 1, 900, nil },       -- two: the second cheapest
+      { 911, 1, 70, nil },                             -- one
+      { 912, 1, 90000, nil },                          -- one, over the cap
+      { 913, 1, 50, nil }, { 913, 1, 60, nil }, { 913, 1, 70000, nil },
+    })
+    assert.are.equal(900, r.Ceiling[910])
+    assert.is_nil(r.Ceiling[911])
+    assert.are.equal(70, r.Lone[911])
+    assert.is_nil(r.Lone[912])
+    assert.is_truthy(r.AboveCap[912])
+    assert.are.equal(60, r.Ceiling[913])
+    assert.is_nil(r.Lone[910])
+  end)
+
+  it("gives a version with two listings a price, and a gear item with one listing no lone mark", function()
+    local r = accumulate({
+      { 920, 1, 300, "5" }, { 920, 1, 500, "5" },
+      { 921, 1, 800, "6" },
+    })
+    assert.are.equal(500, r.Variant[920]["5"])
+    assert.is_nil(r.Lone[921])
   end)
 
   it("does not count a listing with no buyout, and counts the rest", function()
@@ -204,7 +230,7 @@ describe("Scan: reading a market like the snapshot builder", function()
     assert.are.equal(100, acc:Finish().Ceiling[7])
   end)
 
-  it("rounds a unit price down, as the builder does", function()
+  it("rounds a unit price down, as the reference does", function()
     local acc = MakeSpace.Scan.NewAccumulator({ maxCopper = MAX_COPPER })
     for _ = 1, 10 do acc:Add(8, 3, 100) end     -- 33.3c each
     assert.are.equal(33, acc:Finish().Ceiling[8])
@@ -289,6 +315,10 @@ local function fakeClient(rows, options)
     now = function() return client.now end,
     clock = function() client.ms = client.ms + (options.msPerCall or 0) return client.ms end,
     maxRowsPerTick = options.maxRowsPerTick,
+    ready = options.readyFlag and function() return client.ready ~= false end or nil,
+    wall = options.wall and function() return client.wall end or nil,
+    askedAt = options.wall and function() return client.askedAt end or nil,
+    noteAsked = options.wall and function(at) client.askedAt = at end or nil,
     request = function(itemID) client.loadRequests = (client.loadRequests or 0) + 1 end,
   }
   return client
@@ -320,7 +350,7 @@ describe("Scan: running a scan", function()
     assert.are.equal(1, client.requested)
   end)
 
-  it("reads every listing once the game has answered, and finishes with the builder's figures", function()
+  it("reads every listing once the game has answered, and finishes with the reference figures", function()
     local client = fakeClient(rows, { gear = gear })
     local run = MakeSpace.Scan.NewRun(client.env)
     run:Request()
@@ -404,10 +434,266 @@ describe("Scan: running a scan", function()
     local client = fakeClient(rows, { gear = gear })
     local run = MakeSpace.Scan.NewRun(client.env)
     run:Request()
-    client.now = client.now + 60
+    client.now = client.now + 700
     run:Tick()
     assert.are.equal("failed", run.state)
     assert.is_truthy(run.message:find("15 minutes", 1, true))
+  end)
+
+  it("waits until the game is ready before it asks, so a request is not dropped", function()
+    local client = fakeClient(rows, { gear = gear, readyFlag = true })
+    client.ready = false
+    local run = MakeSpace.Scan.NewRun(client.env)
+    assert.is_truthy(run:Request())
+    assert.are.equal(0, client.requested)
+    client.now = client.now + 2
+    run:Tick()
+    assert.are.equal(0, client.requested)
+    client.ready = true
+    run:Tick()
+    assert.are.equal(1, client.requested)
+    assert.are.equal("waiting", run.state)
+  end)
+
+  it("asks anyway when the game never says it is ready", function()
+    local client = fakeClient(rows, { gear = gear, readyFlag = true })
+    client.ready = false
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    client.now = client.now + 11
+    run:Tick()
+    assert.are.equal(1, client.requested)
+  end)
+
+  it("asks once, however long the game takes, and waits ten minutes for the first listings", function()
+    local client = fakeClient(rows, { gear = gear })
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    for _ = 1, 55 do
+      client.now = client.now + 10
+      run:Tick()
+    end
+    assert.are.equal(1, client.requested)
+    assert.are.equal("waiting", run.state)
+    client.now = client.now + 100
+    run:Tick()
+    assert.are.equal("failed", run.state)
+    assert.are.equal(1, client.requested)
+    assert.is_truthy(run.message:find("ten minutes", 1, true))
+  end)
+
+  it("takes the listings as the answer when they appear without the game's event", function()
+    local client = fakeClient(rows, { gear = gear })
+    client.count = 0
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    client.now = client.now + 1
+    run:Tick()
+    assert.are.equal("waiting", run.state)
+    client.count = #rows
+    client.now = client.now + 1
+    run:Tick()
+    assert.are.equal("settling", run.state)
+    assert.is_truthy(table.concat(run.trace, "; "):find("before the game's event", 1, true))
+    client.count = nil
+    runToEnd(run, client)
+    assert.are.equal("done", run.state)
+  end)
+
+  it("keeps waiting while the list is still growing, and reads all of it", function()
+    local client = fakeClient(rows, { gear = gear })
+    client.count = 0
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    client.count = 5
+    client.now = client.now + 0.4
+    run:Tick() -- the first batch: no event, so ten quiet seconds are needed
+    assert.are.equal(5, run:Received())
+    client.now = client.now + 6
+    run:Tick()
+    assert.are.equal("settling", run.state)
+    client.count = 20 -- the next batch: the wait starts over
+    client.now = client.now + 1
+    run:Tick()
+    assert.are.equal(20, run:Received())
+    client.now = client.now + 9
+    run:Tick()
+    assert.are.equal("settling", run.state)
+    client.now = client.now + 2
+    run:Tick()
+    assert.are.equal("reading", run.state)
+    assert.are.equal(20, run.total)
+    local text = table.concat(run.trace, "; ")
+    assert.is_truthy(text:find("the list grew to 20", 1, true))
+    assert.is_truthy(text:find("reading 20 listings", 1, true))
+  end)
+
+  it("takes the list as complete 3 seconds after its last growth once the game has sent its event", function()
+    local client = fakeClient(rows, { gear = gear })
+    client.count = 5
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    run:OnReplicate()
+    client.now = client.now + 2
+    run:Tick()
+    assert.are.equal("settling", run.state)
+    client.count = 20
+    client.now = client.now + 1
+    run:Tick()
+    client.now = client.now + 2
+    run:Tick()
+    assert.are.equal("settling", run.state)
+    client.now = client.now + 1.5
+    run:Tick()
+    assert.are.equal("reading", run.state)
+    assert.are.equal(20, run.total)
+  end)
+
+  it("reads the rows while the list is still arriving, and asks for the gear's links early", function()
+    local client = fakeClient(ROWS, { gear = gear, loadAfter = 1, noLinks = true })
+    client.count = 0
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    client.count = 60
+    client.now = client.now + 0.4
+    run:Tick()
+    client.now = client.now + 0.4
+    run:Tick()
+    assert.are.equal("settling", run.state)
+    assert.is_truthy(client.rowCalls >= 60)
+    assert.is_truthy((client.loadRequests or 0) > 0)
+    local asked = client.loadRequests
+    client.count = 60
+    client.now = client.now + 0.4
+    run:Tick()
+    assert.are.equal(asked, client.loadRequests) -- each item once
+  end)
+
+  it("measures progress by the listings received against what the last scan held", function()
+    local client = fakeClient(rows, { gear = gear })
+    client.count = 0
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run.expected = 1000
+    run:Request()
+    assert.are.equal(0, run:Progress())
+    client.count = 100
+    client.now = client.now + 0.4
+    run:Tick()
+    assert.is_truthy(math.abs(run:Progress() - 0.085) < 0.0001)
+    client.count = 300
+    client.now = client.now + 0.4
+    run:Tick()
+    local before = run:Progress()
+    assert.is_truthy(before > 0.2 and before < 0.85)
+    -- more than expected: the bar slows down, it does not pass the end of receiving
+    client.count = 5000
+    client.now = client.now + 0.4
+    run:Tick()
+    assert.is_truthy(run:Progress() < 0.85 and run:Progress() > before)
+  end)
+
+  it("keeps the number of rows with the result, to size the next scan's bar", function()
+    local client = fakeClient(rows, { gear = gear })
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    run:OnReplicate()
+    runToEnd(run, client, 400)
+    assert.are.equal("done", run.state)
+    assert.are.equal(#rows, run.result.Rows)
+  end)
+
+  it("puts one line in the trace for the game's events, however many come", function()
+    local client = fakeClient(rows, { gear = gear })
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    for _ = 1, 300 do run:OnReplicate() end
+    local answers = 0
+    for _, line in ipairs(run.trace) do if line:find("game answered", 1, true) then answers = answers + 1 end end
+    assert.are.equal(1, answers)
+  end)
+
+  it("does not ask again inside the game's pause, and uses the list the game still holds", function()
+    local client = fakeClient(rows, { gear = gear, wall = true })
+    client.wall, client.askedAt = 10000, 10000 - 5 * 60
+    local run = MakeSpace.Scan.NewRun(client.env)
+    assert.is_truthy(run:Request())
+    assert.are.equal(0, client.requested)
+    assert.are.equal("settling", run.state)
+    assert.is_truthy(table.concat(run.trace, "; "):find("5 min ago", 1, true))
+    runToEnd(run, client, 400)
+    assert.are.equal("done", run.state)
+  end)
+
+  it("keeps waiting for the earlier answer when asked again inside the pause with nothing held", function()
+    local client = fakeClient(rows, { gear = gear, wall = true })
+    client.count = 0
+    client.wall, client.askedAt = 10000, 10000 - 3 * 60
+    local run = MakeSpace.Scan.NewRun(client.env)
+    assert.is_truthy(run:Request())
+    assert.are.equal(0, client.requested)
+    assert.are.equal("waiting", run.state)
+    client.count = #rows -- the answer to the earlier ask arrives
+    client.now = client.now + 1
+    run:Tick()
+    assert.are.equal("settling", run.state)
+  end)
+
+  it("asks, and remembers when, once the game's pause is over", function()
+    local client = fakeClient(rows, { gear = gear, wall = true })
+    client.wall, client.askedAt = 10000, 10000 - 16 * 60
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    assert.are.equal(1, client.requested)
+    assert.are.equal(10000, client.askedAt)
+  end)
+
+  it("does not mistake the list the game already held for an answer", function()
+    local client = fakeClient(rows, { gear = gear })
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    for _ = 1, 5 do
+      client.now = client.now + 1
+      run:Tick()
+    end
+    assert.are.equal("waiting", run.state)
+  end)
+
+  it("notes in the trace that it is still waiting", function()
+    local client = fakeClient(rows, { gear = gear })
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    client.now = client.now + 16
+    run:Tick()
+    assert.is_truthy(table.concat(run.trace, "; "):find("still waiting", 1, true))
+  end)
+
+  it("does not ask again once the game has answered", function()
+    local client = fakeClient(rows, { gear = gear })
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    client.now = client.now + 3
+    run:OnReplicate()
+    client.now = client.now + 10
+    run:Tick()
+    assert.are.equal(1, client.requested)
+  end)
+
+  it("keeps a trace of what happened, so a failure explains itself", function()
+    local client = fakeClient(rows, { gear = gear })
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    client.now = client.now + 700
+    run:Tick()
+    local text = table.concat(run.trace, "; ")
+    assert.is_truthy(text:find("scan requested", 1, true))
+    assert.is_truthy(text:find("asked the game", 1, true))
+    assert.is_truthy(text:find("asked the game again", 1, true) == nil)
+    assert.is_truthy(text:find("failed: The game did not send the listings", 1, true))
+    assert.is_nil(text:find("game answered", 1, true))
+    local other = MakeSpace.Scan.NewRun(fakeClient(rows, { gear = gear }).env)
+    other:Request()
+    other:OnReplicate()
+    assert.is_truthy(table.concat(other.trace, "; "):find("game answered (state waiting)", 1, true))
   end)
 
   it("fails when the answer is an empty list", function()
@@ -442,25 +728,29 @@ describe("Scan: running a scan", function()
     local client = fakeClient(rows, { gear = gear })
     local run = MakeSpace.Scan.NewRun(client.env)
     run:Request()
-    client.now = client.now + 60
+    client.now = client.now + 700
     run:Tick()
     assert.are.equal("failed", run.state)
     assert.is_truthy(run:Request())
     assert.are.equal("waiting", run.state)
   end)
 
-  it("reports progress while reading", function()
+  it("reports progress that never goes backwards, and ends at 1", function()
     local client = fakeClient(rows, { gear = gear, maxRowsPerTick = 10 })
     local run = MakeSpace.Scan.NewRun(client.env)
     run:Request()
     run:OnReplicate()
-    local seen
-    for _ = 1, 40 do
+    local last = -1
+    for _ = 1, 400 do
       client.now = client.now + 0.1
       run:Tick()
-      if run.state == "reading" and run.ticks >= 2 then seen = run:Progress() break end
+      local now = run:Progress()
+      assert.is_truthy(now >= last)
+      last = now
+      if run.state == "done" then break end
     end
-    assert.is_truthy(seen and seen > 0 and seen < 1)
+    assert.are.equal("done", run.state)
+    assert.are.equal(1, run:Progress())
   end)
 end)
 
@@ -704,19 +994,52 @@ describe("Scan: starting from the auction house", function()
     assert.is_truthy(said[1]:find("Open the auction house", 1, true))
   end)
 
+  it("sizes the progress bar by the listings of the last scan kept for this market", function()
+    reset()
+    local said = {}
+    local d = deps(ROWS, said)
+    d.db = { scans = { ["Realm One.Horde"] = { Ceiling = {}, Rows = 250000 } } }
+    MakeSpace.Scan.HouseOpened("Horde", true)
+    assert.are.equal(true, MakeSpace.Scan.Begin(d))
+    assert.are.equal(250000, MakeSpace.Scan.Session.run.expected)
+    reset()
+    local other = deps(ROWS, said)
+    MakeSpace.Scan.HouseOpened("Horde", true)
+    MakeSpace.Scan.Begin(other)
+    assert.is_nil(MakeSpace.Scan.Session.run.expected)
+  end)
+
+  it("tells the tab which part of the scan it is in", function()
+    reset()
+    local said = {}
+    local d, client = deps(ROWS, said)
+    assert.is_nil(MakeSpace.Scan.Phase())
+    MakeSpace.Scan.HouseOpened("Horde", true)
+    client.count = 0
+    MakeSpace.Scan.Begin(d)
+    assert.are.equal("waiting", MakeSpace.Scan.Phase())
+    client.count = 5
+    client.now = client.now + 0.4
+    MakeSpace.Scan.Tick(d)
+    assert.are.equal("receiving", MakeSpace.Scan.Phase())
+    assert.are.equal(5, MakeSpace.Scan.Received())
+  end)
+
   it("refuses at the neutral house, an unknown house and the other faction's", function()
     reset()
     local said = {}
     local d = deps(ROWS, said)
     MakeSpace.Scan.HouseOpened(nil, true)
     assert.are.equal(false, MakeSpace.Scan.Begin(d))
-    assert.is_truthy(said[#said]:find("neutral", 1, true))
+    assert.is_truthy(said[#said]:find("main city", 1, true))
     MakeSpace.Scan.HouseOpened(nil, false)
     assert.are.equal(false, MakeSpace.Scan.Begin(d))
-    assert.is_truthy(said[#said]:find("cannot tell", 1, true))
+    assert.is_truthy(said[#said]:find("Close it and open it again", 1, true))
     MakeSpace.Scan.HouseOpened("Alliance", true)
     assert.are.equal(false, MakeSpace.Scan.Begin(d))
-    assert.is_truthy(said[#said]:find("Alliance", 1, true))
+    assert.is_truthy(said[#said]:find("main city", 1, true))
+    assert.is_nil(said[#said]:find("Alliance", 1, true))
+    assert.is_nil(said[#said]:find("neutral", 1, true))
   end)
 
   it("scans at the player's own house and keeps the result under realm and faction", function()
@@ -739,13 +1062,39 @@ describe("Scan: starting from the auction house", function()
     assert.is_truthy(said[#said]:find("Scan done", 1, true))
   end)
 
+  it("will not start when the region or ruleset is unknown: the scan could never be used", function()
+    reset()
+    local said = {}
+    local d = deps(ROWS, said)
+    d.market = "eu.unknown"
+    MakeSpace.Scan.HouseOpened("Horde", true)
+    assert.are.equal(false, MakeSpace.Scan.Begin(d))
+    assert.is_truthy(said[#said]:find("version of the game", 1, true))
+    assert.is_nil(MakeSpace.Scan.CannotStartBecause("Horde", "eu.PvP"))
+  end)
+
+  it("asks the game for the market only when the scan has ended, if given a function", function()
+    reset()
+    local said, asked = {}, 0
+    local d, client = deps(ROWS, said)
+    MakeSpace.Scan.HouseOpened("Horde", true)
+    MakeSpace.Scan.Begin(d)
+    MakeSpace.Scan.OnReplicate()
+    for _ = 1, 200 do
+      client.now = client.now + 0.1
+      MakeSpace.Scan.Tick(function() asked = asked + 1 return d end)
+    end
+    assert.are.equal(1, asked)
+    assert.is_truthy(MakeSpace.Scan.Stored(d.db, "Realm One", "Horde"))
+  end)
+
   it("reports a failed scan once, and a second start is allowed", function()
     reset()
     local said = {}
     local d, client = deps(ROWS, said)
     MakeSpace.Scan.HouseOpened("Horde", true)
     MakeSpace.Scan.Begin(d)
-    client.now = client.now + 60
+    client.now = client.now + 700
     MakeSpace.Scan.Tick(d)
     MakeSpace.Scan.Tick(d)
     local failures = 0
@@ -787,7 +1136,7 @@ describe("Scan: a lone dump at the cheap end", function()
     return acc:Finish()
   end
 
-  it("is left alone when no low trim is asked for (the builder's way)", function()
+  it("is left alone when no low trim is asked for", function()
     assert.are.equal(5, market(nil).Ceiling[900])
   end)
 

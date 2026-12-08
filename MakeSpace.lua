@@ -211,15 +211,14 @@ local function onPlayerLogin(self)
     bagFrame:HookScript("OnShow", rescanAll)
   end
 
-  -- Auction prices are kept per region and faction. Without both, the
-  -- addon cannot tell what a tradable item sells for, and says nothing.
+  -- Prices come from the player's own scan, kept per market (region and ruleset) and
+  -- house. Without a usable one, a tradable item with no live price gets no green.
   local function read(call, ...)
     local ok, value = pcall(call, ...)
     return ok and value or nil
   end
-  -- The snapshot's market first, and the player's own scan over it when it is fresh.
+  -- The player's own scan is the price data while it is fresh (see Scan.UseOwnPrices).
   MakeSpace.Scan.SelectPrices()
-  MakeSpace.Market.ReleaseUnused()
   -- A finished scan changes the prices every verdict reads.
   MakeSpace.Scan.AfterStore = function()
     MakeSpace.Scan.SelectPrices()
@@ -240,12 +239,6 @@ local function onPlayerLogin(self)
 
   print("|cff54de7d[Make Space]|r v" .. MakeSpace.Commands.Version()
     .. " loaded. Type /makespace help for commands.")
-
-  local okNow, now = pcall(time)
-  local usesScan = MakeSpace.Data and MakeSpace.Data.AuctionFromScan
-  local notice = okNow and not usesScan and MakeSpace.Curves.SnapshotNotice(
-    MakeSpace.Curves.SnapshotAgeDays(MakeSpace.Data and MakeSpace.Data.AuctionPricesDate, now))
-  if notice then print("|cff54de7d[Make Space]|r " .. notice) end
 end
 
 -- A vendor window changes which grays are green, so rescan before repainting.
@@ -290,11 +283,26 @@ local EVENT_HANDLERS = {
   end,
   AUCTION_HOUSE_SHOW     = function()
     hookAuctionatorPrices()
+    -- The market may not have been known at login: choose the prices again.
+    if MakeSpace.Scan.ReselectPrices() then
+      MakeSpace.Live.ClearCache()
+      rescanAll()
+    end
     -- Which house this is decides whose prices a scan would be: the auctioneer's
     -- faction, and none at all for the neutral goblin house.
-    local faction = UnitFactionGroup and select(1, UnitFactionGroup("npc"))
-    MakeSpace.Scan.HouseOpened(faction, UnitExists and UnitExists("npc") or false)
-    MakeSpace.ScanUI.HouseOpened()
+    local function noteHouse()
+      local faction = UnitFactionGroup and select(1, UnitFactionGroup("npc"))
+      MakeSpace.Scan.HouseOpened(faction, UnitExists and UnitExists("npc") or false)
+      MakeSpace.ScanUI.HouseOpened()
+    end
+    noteHouse()
+    -- The auctioneer may not be a unit yet on the frame the window opens: look again
+    -- once, so a house that could not be told apart is not lost for the whole visit.
+    if MakeSpace.Scan.Session.house == "unknown" and C_Timer and C_Timer.After then
+      C_Timer.After(0.5, function()
+        if MakeSpace.Scan.Session.ahOpen and MakeSpace.Scan.Session.house == "unknown" then noteHouse() end
+      end)
+    end
   end,
   AUCTION_HOUSE_CLOSED   = function()
     MakeSpace.Scan.HouseClosed()

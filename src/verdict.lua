@@ -1494,7 +1494,7 @@ local function evaluateOutgearedWhite(item, state)
 end
 
 -- Tradeable green gear the auction pays about the vendor price for: selling to a
--- vendor loses nothing. The price data (data/auction_prices_*.lua) is a ceiling per
+-- vendor loses nothing. The player's scan is a ceiling per
 -- item, so the call is only made when even that is near the vendor price (after the
 -- auction's 5% cut). Every check above this rule still runs first, and the upgrade
 -- check holds.
@@ -1514,23 +1514,15 @@ local function checkSellAtVendor(item, state)
   local ceiling, source = Auction.CeilingFor(item)
   local _, ignored = Auction.LiveCeiling(item)
   if ignored then addNote(ignored) end
-  if source ~= "live" and Auction.SnapshotTooOld(state) then
-    addNote("the price data is over " .. MakeSpace.Curves.STALE_SNAPSHOT_DAYS .. " days old, so no verdict")
-    return check
-  end
   if source == "live" and item.liveSteady then
-    local snapshot, snapshotSource = Auction.SnapshotCeilingFor(item)
-    if snapshot and snapshotSource ~= "unknown" and ceiling < snapshot * Auction.LIVE_LOWBALL_FRACTION then
-      addNote("live price " .. money(ceiling) .. " is far below the snapshot (" .. money(snapshot)
+    local scanned, scannedSource = Auction.ScanCeilingFor(item)
+    if scanned and (scannedSource == "scan" or scannedSource == "overcap" or scannedSource == "lone") and ceiling < scanned * Auction.LIVE_LOWBALL_FRACTION then
+      addNote("live price " .. money(ceiling) .. " is far below your scan (" .. money(scanned)
           .. ") but steady over the last days, so it is trusted")
     end
   end
-  if ceiling and item.bonusKey and type(item.livePrice) == "number" and source ~= "live" and not ignored then
-    addNote("Auctionator's " .. money(item.livePrice) .. " is the cheapest version's price; it can lower the"
-        .. " snapshot price of this version to " .. math.floor(Auction.VERSION_FLOOR_FRACTION * 100) .. "% of it at most")
-  end
 
-  -- Green gear is judged on the snapshot. With a fresh live price the price is
+  -- Green gear is judged on the scan. With a fresh live price the price is
   -- known, so blue gear can be judged too (epics never are).
   local quality = item.quality
   local considered = quality == UNCOMMON_QUALITY
@@ -1552,12 +1544,28 @@ local function checkSellAtVendor(item, state)
     return check
   end
 
+  if source ~= "live" and Auction.PricesMissing() then
+    -- Gear this rule would have judged, but for the missing prices.
+    check.waitingForPrices = true
+    addNote("no recent auction prices (scan the auction house, or use Auctionator or TradeSkillMaster), so no verdict")
+    return check
+  end
+  local floorOnly = false
+  if not ceiling and source == "unknown" then
+    -- No price for this version and too few versions to stand in for it: Auctionator's
+    -- price (the cheapest version's) is still a floor, and a floor far over the vendor
+    -- price is enough for "consider auctioning", never for a green.
+    local floor = Auction.LiveFloor(item)
+    if floor and floor > Auction.SellLimit(item, "versions", state) then
+      ceiling, source, floorOnly = floor, "versions", true
+    end
+  end
   if not ceiling then
     if source == "unknown" then
-      addNote("this version has no auction price on file (bonus "
+      addNote("this version has no auction price in your scan (bonus "
           .. tostring(item.bonusKey) .. "), so no verdict")
     else
-      addNote("no auction price on file (vendor " .. money(item.sellPrice) .. ")")
+      addNote("no auction price in your scan (vendor " .. money(item.sellPrice) .. ")")
     end
     return check
   end
@@ -1567,12 +1575,18 @@ local function checkSellAtVendor(item, state)
   addNote("vendor " .. money(item.sellPrice) .. ", auction ceiling " .. money(ceiling)
       .. (source == "live" and " (live price from Auctionator)"
           or source == "version" and " (this version, bonus " .. tostring(item.bonusKey) .. ")"
-          or source == "versions" and " (this version has no price on file, so the dearest listed version)"
-          or source == "scan" and " (whole item, from your own scan)"
-          or " (whole item)")
+          or source == "lone" and " (one listing in your scan)"
+          or source == "versions" and floorOnly
+              and " (this version has no price in your scan; Auctionator's price is the cheapest version's, a floor)"
+          or source == "versions" and " (this version has no price in your scan, so the dearest listed version)"
+          or " (whole item, from your own scan)")
       .. ", limit " .. money(limit)
       .. (within and " (within)" or " (auction pays too much)"))
 
+  if source == "lone" and within then
+    addNote("the scan saw one listing of it, which is too little to call it safe, so no verdict")
+    return check
+  end
   if not item.equippedInSlots then
     addNote("worn gear in this slot could not be read, so no verdict")
     return check
@@ -1608,9 +1622,11 @@ local function evaluateSellAtVendor(item, state)
       return yellow("auction_it", Auction.PriceNote(item, floor, "floor"), true)
     end
   end
+  if check and check.waitingForPrices then return nil, nil, nil, nil, nil, true end
   if not (check and check.passes) then return nil end
   local money = MakeSpace.Verdict.FormatMoney
-  return green("vendor_beats_auction", money(item.sellPrice), money(check.ceiling), check.source == "live")
+  return green("vendor_beats_auction", money(item.sellPrice), money(check.ceiling),
+      check.source == "live" or check.source == "scan")
 end
 
 --- The facts behind the sell-at-vendor rule for one item, as short lines for
@@ -1753,8 +1769,9 @@ end
 --   is worth next to nothing. auctionNoteLive: a price addon shows a price for the item
 --   itself, so the note would only repeat it.
 local function runRule(rule, item, state)
-  local verdict, reason, detail, tag, heading = rule.evaluate(item, state)
-  local answer = { verdict = verdict, reason = reason, detail = detail, tag = tag, heading = heading }
+  local verdict, reason, detail, tag, heading, waiting = rule.evaluate(item, state)
+  local answer = { verdict = verdict, reason = reason, detail = detail, tag = tag, heading = heading,
+                   waitingForPrices = waiting }
   -- A quest in your log wants this item now: "needed later" would contradict the quest row.
   if verdict == "yellow" and item.onOpenQuest and type(heading) == "table"
       and heading.title == MakeSpace.Notes.NEEDED_LATER_TITLE then
@@ -1797,6 +1814,7 @@ local function runRule(rule, item, state)
     answer.blockedBy = MakeSpace.Safety.Blocker(item, rule.overrides)
     if not answer.blockedBy and rule.checksAuction then
       local pricey, note = Auction.Blocker(item, state)
+      if pricey == Auction.MISSING_PRICES_REASON then answer.waitingForPrices = true end
       if pricey and not auctionPaysNothingWorthListing(item, state) then
         answer.blockedBy, answer.auctionNote = pricey, note
         answer.auctionNoteLive = Auction.AddonShowsPrice(item) or nil
@@ -1829,7 +1847,7 @@ local function decide(item, state)
   -- A blocked green is dropped and the next rule gets its turn. A yellow is
   -- only a hint, so it waits: a later rule's green (already vetted by Safety)
   -- beats it. Otherwise the first yellow stands.
-  local hint, auctionNote, auctionNoteLive
+  local hint, auctionNote, auctionNoteLive, waiting
   local consumable = isConsumable(item)
   for i = 1, #RULES do
     local rule = RULES[i]
@@ -1839,6 +1857,7 @@ local function decide(item, state)
         answer.rule = rule.name
         return answer
       end
+      if answer.waitingForPrices then waiting = true end
       if answer.auctionNote and not auctionNote then
         auctionNote, auctionNoteLive = answer.auctionNote, answer.auctionNoteLive
       end
@@ -1853,6 +1872,7 @@ local function decide(item, state)
   end
   hint = hint or {}
   hint.auctionNote, hint.auctionNoteLive = auctionNote, auctionNoteLive
+  hint.waitingForPrices = waiting
   return hint
 end
 

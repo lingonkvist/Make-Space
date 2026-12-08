@@ -333,7 +333,7 @@ describe("Live prices: TradeSkillMaster", function()
   end)
 
   it("words the status line with the order, and what each source gives", function()
-    assert.are.equal("none found (Auctionator or TradeSkillMaster), using the price snapshot only",
+    assert.are.equal("none found (Auctionator or TradeSkillMaster), using your own scan only",
         MakeSpace.Live.StatusLine())
     _G.TSM_API = tsm(1)
     local tsmOnly = MakeSpace.Live.StatusLine()

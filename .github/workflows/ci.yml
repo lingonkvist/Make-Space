@@ -16,7 +16,6 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -I tests/run_tests.py
       - name: Tool self-tests
         run: |
-          python3 -I tools/build_auction_prices.py --selftest
           python3 -I tools/build_reagent_professions.py --selftest
           python3 -I tools/audit_trade_goods.py --selftest
           python3 -I tools/build_library_books.py --selftest

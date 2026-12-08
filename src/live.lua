@@ -1,13 +1,12 @@
 -- MakeSpace: fresh auction prices from the addons that record them.
 --
--- MakeSpace ships a price snapshot, which is careful but old and covers only some
--- items. Auctionator records what the player's own auction house charges and how many
+-- Auctionator records what the player's own auction house charges and how many
 -- days ago it last saw each item. A price seen in the last few days is trusted as the
--- real price; anything older is ignored and the snapshot decides.
+-- real price; anything older is ignored and the player's own scan (src/scan.lua) decides.
 -- TradeSkillMaster gives its market value with no age. Someone who runs TSM wants its
 -- prices, so they count as current. Which of the two is asked first is a setting
 -- (/makespace prices); the other fills in when the first has nothing fresh, and the
--- shipped snapshot decides only when neither has a price.
+-- player's own scan decides only when neither has a price.
 --
 -- Every call into another addon is guarded: a missing addon or function, or an error,
 -- means "no live price".
@@ -78,7 +77,7 @@ function MakeSpace.Live.StatusLine()
   local auctionator = MakeSpace.Live.Api() and ("Auctionator (" .. AUCTIONATOR_NOTE .. ")")
   local tsm = MakeSpace.Live.TsmApi() and ("TradeSkillMaster (" .. TSM_NOTE .. ")")
   if not auctionator and not tsm then
-    return "none found (Auctionator or TradeSkillMaster), using the price snapshot only"
+    return "none found (Auctionator or TradeSkillMaster), using your own scan only"
   end
   if not (auctionator and tsm) then return (((auctionator or tsm):gsub(" %(", " found (", 1))) end
   local first, second = auctionator, tsm
@@ -171,7 +170,7 @@ end
 --- Whether the recent days agree on the price: at least two recorded days in the last 3,
 -- and the dearest reading no more than a quarter above the cheapest. A one-off lowball is
 -- a single day or a wide range; a price several days agree on is the market's own, even
--- when it differs from the snapshot (realms differ).
+-- when it differs from the scan.
 function MakeSpace.Live.IsSteady(item, auctionator)
   local days = MakeSpace.Live.History(item, auctionator)
   if not days then return false end

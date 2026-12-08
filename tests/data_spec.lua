@@ -7,8 +7,8 @@
 MakeSpace = nil
 local DATA_FILES = {
   "reagent_professions", "reagent_chains", "vendor_reagents", "class_reagents",
-  "quest_items", "mana_consumables", "protected_items", "auction_prices_us_alliance", "auction_prices_us_horde",
-  "auction_prices_eu_alliance", "auction_prices_eu_horde", "library_books", "quest_availability", "consumable_tiers",
+  "quest_items", "mana_consumables", "protected_items",
+  "library_books", "quest_availability", "consumable_tiers",
   "weapon_skills", "locked_items", "read_only_items", "dungeon_items",
 }
 for _, file in ipairs(DATA_FILES) do
@@ -16,21 +16,6 @@ for _, file in ipairs(DATA_FILES) do
 end
 dofile("src/notes.lua") -- for the one-line limit the data texts are held to
 local Data = MakeSpace.Data
-
--- Price data is kept per market ("eu.Horde"). A data file made before that has
--- the three tables at the top, and counts as one market.
-local function markets()
-  local found = {}
-  if Data.AuctionMarkets then
-    for name, market in pairs(Data.AuctionMarkets) do
-      found[#found + 1] = { name = name, Ceiling = market.Ceiling, Variant = market.Variant, AboveCap = market.AboveCap }
-    end
-  else
-    found[1] = { name = "(single table)", Ceiling = Data.AuctionPriceCeiling,
-      Variant = Data.AuctionVariantCeiling, AboveCap = Data.AuctionAboveCap }
-  end
-  return found
-end
 
 local function count(tbl)
   local n = 0
@@ -48,9 +33,6 @@ describe("Data files: sizes", function()
     assert.is_truthy(count(Data.ManaOnlyConsumables) >= 5)
     assert.is_truthy(count(Data.DungeonItems) >= 1)
     assert.is_truthy(count(Data.LibraryBooks) >= 30)
-    for _, market in ipairs(markets()) do
-      assert.is_truthy(count(market.Ceiling) >= 100)
-    end
   end)
 end)
 
@@ -159,36 +141,6 @@ describe("Data files: shape", function()
     assert.is_truthy(count >= 50)
   end)
 
-  it("auction ceilings are positive numbers", function()
-    for _, market in ipairs(markets()) do
-      for id, ceiling in pairs(market.Ceiling) do
-        assert.are.equal("number", type(id))
-        assert.is_truthy(type(ceiling) == "number" and ceiling > 0)
-      end
-    end
-  end)
-
-  it("every market is a region and a faction, with its three tables", function()
-    for name, market in pairs(Data.AuctionMarkets or {}) do
-      assert.is_truthy(name:match("^%l%l%.%u%l+$") ~= nil)
-      assert.are.equal("table", type(market.Ceiling))
-      assert.are.equal("table", type(market.Variant))
-      assert.are.equal("table", type(market.AboveCap))
-    end
-  end)
-
-  it("auction versions are keyed by sorted bonus ids with positive ceilings", function()
-    for _, market in ipairs(markets()) do
-      for id, versions in pairs(market.Variant or {}) do
-        assert.are.equal("number", type(id))
-        for key, ceiling in pairs(versions) do
-          assert.is_truthy(type(key) == "string" and key:match("^%d+[%d%-]*$") ~= nil)
-          assert.is_truthy(type(ceiling) == "number" and ceiling > 0)
-        end
-      end
-    end
-  end)
-
   it("class reagents name their classes and a verdict", function()
     for id, reagent in pairs(Data.ClassReagents) do
       assert.is_truthy(type(reagent.classes) == "table" and next(reagent.classes) ~= nil)
@@ -206,28 +158,6 @@ describe("Data files: shape", function()
     assert.is_truthy(missing <= count(Data.QuestInfo) * 0.01)
   end)
 end)
-
-describe("Data files: auction prices above the cap", function()
-  it("an item over the cap has no price, and every mark is true", function()
-    -- The table is absent in data made before it existed, which is fine.
-    for _, market in ipairs(markets()) do
-      for id, flag in pairs(market.AboveCap or {}) do
-        assert.are.equal("number", type(id))
-        assert.is_true(flag)
-        assert.is_nil(market.Ceiling[id])
-      end
-    end
-  end)
-end)
-
-describe("Data files: auction price date", function()
-  it("is a YYYY-MM-DD day when the data has one", function()
-    if Data.AuctionPricesDate then
-      assert.is_truthy(Data.AuctionPricesDate:match("^%d%d%d%d%-%d%d%-%d%d$"))
-    end
-  end)
-end)
-
 
 describe("ProtectedItems", function()
   it("holds only item IDs with a short note, so the tooltip stays narrow", function()
