@@ -128,6 +128,7 @@ function MakeSpace.Commands.SetupFacts()
         line = line .. "; auction house open: " .. house
       end
       return line .. "; offer " .. MakeSpace.ScanUI.OfferStatus()
+          .. " (scan from the Make Space tab at your auction house, or /makespace scan)"
     end },
     { key = "settings", label = "Settings", read = function() return MakeSpace.Commands.SettingsText() end },
     { key = "safetyChecks", label = "Safety checks", read = function()

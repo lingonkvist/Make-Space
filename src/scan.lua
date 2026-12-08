@@ -385,7 +385,7 @@ function MakeSpace.Scan.PromptReset(db) db.scanPrompt = nil end
 function MakeSpace.Scan.StatusLine(db, market, faction, nowSeconds)
   local scan = MakeSpace.Scan.Stored(db, market, faction)
   if not scan then
-    return "no scan yet (open the auction house and click Scan in its footer; market " .. tostring(market) .. ")"
+    return "none yet (market " .. tostring(market) .. ")"
   end
   local age = ""
   if type(nowSeconds) == "number" and type(scan.time) == "number" then

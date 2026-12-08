@@ -202,7 +202,7 @@ local function refreshTab()
   local market, faction = MakeSpace.Scan.GameKey()
   local why = MakeSpace.Scan.CannotStartBecause(faction)
   local running = MakeSpace.Scan.IsRunning()
-  tab.status:SetText(MakeSpace.Scan.StatusLine(MakeSpaceAccountDB, market, faction, now()))
+  tab.status:SetText("Your scan: " .. MakeSpace.Scan.StatusLine(MakeSpaceAccountDB, market, faction, now()))
   tab.sources:SetText("Other price sources: " .. MakeSpace.Live.StatusLine())
   tab.scan:SetText(MakeSpace.ScanUI.ButtonLabel(running, MakeSpace.Scan.Progress()))
   if why or running then tab.scan:Disable() else tab.scan:Enable() end
@@ -211,14 +211,26 @@ local function refreshTab()
 end
 
 local function buildTab(library)
-  local panel = CreateFrame("Frame", "MakeSpaceScanTab", _G.AuctionHouseFrame)
-  panel:SetPoint("TOPLEFT", _G.AuctionHouseFrame, "TOPLEFT", 16, -48)
-  panel:SetPoint("BOTTOMRIGHT", _G.AuctionHouseFrame, "BOTTOMRIGHT", -16, 44)
+  -- The panel covers the whole area between the title bar and the gold bar, over what
+  -- the other tabs leave standing (the category sidebar and its lines), with a plain
+  -- dark background of its own.
+  local ah = _G.AuctionHouseFrame
+  local panel = CreateFrame("Frame", "MakeSpaceScanTab", ah)
+  panel:SetPoint("TOPLEFT", ah, "TOPLEFT", 3, -34)
+  panel:SetPoint("BOTTOMRIGHT", ah, "BOTTOMRIGHT", -3, 38)
+  if panel.SetFrameLevel and ah.GetFrameLevel then
+    local level = ah:GetFrameLevel()
+    if type(level) == "number" then panel:SetFrameLevel(level + 20) end
+  end
+  local background = panel:CreateTexture(nil, "BACKGROUND")
+  background:SetAllPoints(panel)
+  background:SetColorTexture(0.07, 0.07, 0.07, 1)
   local widgets = { panel = panel }
+  local MARGIN_X, MARGIN_Y = 20, 16
 
   local function text(font, width, y)
     local line = panel:CreateFontString(nil, "OVERLAY", font)
-    line:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, y)
+    line:SetPoint("TOPLEFT", panel, "TOPLEFT", MARGIN_X, -MARGIN_Y + y)
     line:SetWidth(width)
     line:SetJustifyH("LEFT")
     return line
@@ -226,19 +238,19 @@ local function buildTab(library)
   local title = text("GameFontNormalHuge", 600, 0)
   title:SetText("Make Space")
   text("GameFontHighlight", 600, -34):SetText(MakeSpace.ScanUI.TabIntro())
-  widgets.status = text("GameFontHighlight", 600, -96)
-  widgets.sources = text("GameFontDisable", 600, -128)
+  widgets.status = text("GameFontHighlight", 600, -80)
+  widgets.sources = text("GameFontDisable", 600, -112)
 
   widgets.scan = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   widgets.scan:SetSize(140, 26)
-  widgets.scan:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -168)
+  widgets.scan:SetPoint("TOPLEFT", panel, "TOPLEFT", MARGIN_X, -MARGIN_Y - 152)
   widgets.scan:SetScript("OnClick", function() MakeSpace.Scan.StartFromGame() refreshTab() end)
-  widgets.reason = text("GameFontNormalSmall", 440, -174)
+  widgets.reason = text("GameFontNormalSmall", 440, -158)
   widgets.reason:ClearAllPoints()
   widgets.reason:SetPoint("LEFT", widgets.scan, "RIGHT", 12, 0)
 
   widgets.offer = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-  widgets.offer:SetPoint("TOPLEFT", panel, "TOPLEFT", -4, -214)
+  widgets.offer:SetPoint("TOPLEFT", panel, "TOPLEFT", MARGIN_X - 4, -MARGIN_Y - 198)
   widgets.offer:SetScript("OnClick", function(self)
     if MakeSpace.Settings then MakeSpace.Settings.Set("scanPrompt", self:GetChecked() == true) end
   end)
@@ -248,7 +260,7 @@ local function buildTab(library)
 
   local settings = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
   settings:SetSize(140, 24)
-  settings:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -252)
+  settings:SetPoint("TOPLEFT", panel, "TOPLEFT", MARGIN_X, -MARGIN_Y - 236)
   settings:SetText("Make Space settings")
   settings:SetScript("OnClick", function() if MakeSpace.SettingsPanel then MakeSpace.SettingsPanel.Open() end end)
 

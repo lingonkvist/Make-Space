@@ -631,7 +631,7 @@ describe("Scan: keeping a result", function()
 
   it("describes the stored scan for /makespace status", function()
     local db = {}
-    assert.is_truthy(MakeSpace.Scan.StatusLine(db, "Realm One", "Horde"):find("no scan", 1, true))
+    assert.is_truthy(MakeSpace.Scan.StatusLine(db, "Realm One", "Horde"):find("none yet", 1, true))
     MakeSpace.Scan.Store(db, "Realm One", "Horde", result, { time = 1, date = "2026-12-08" })
     local line = MakeSpace.Scan.StatusLine(db, "Realm One", "Horde")
     assert.is_truthy(line:find("2026-12-08", 1, true))

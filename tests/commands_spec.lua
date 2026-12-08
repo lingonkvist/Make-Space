@@ -233,7 +233,7 @@ describe("Commands: the own scan fact", function()
     _G.UnitFactionGroup = function() return "Horde" end
     _G.GetNormalizedRealmName = function() return "RealmOne" end
     MakeSpace.Scan.Session.ahOpen, MakeSpace.Scan.Session.house = false, "unknown"
-    assert.is_truthy(fact().read():find("no scan", 1, true))
+    assert.is_truthy(fact().read():find("none yet", 1, true))
     MakeSpace.Scan.HouseOpened(nil, true)
     assert.is_truthy(fact().read():find("auction house open: neutral", 1, true))
     MakeSpace.Scan.Session.ahOpen, MakeSpace.Scan.Session.house = false, "unknown"
