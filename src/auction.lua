@@ -136,6 +136,23 @@ local function dearestVersionCeiling(item)
   return dearest
 end
 
+--- A price Auctionator has held steady for days is the cheapest version's, so every
+-- version of the item sells for about that much or more. That is enough to say "it may
+-- fetch more at auction" for a version the data has no price for, though the dearest
+-- version's price is not (it belongs to another version).
+-- @return number|nil copper
+local function steadyLiveFloor(item)
+  if not item.liveSteady then return nil end
+  return (liveCeiling(item))
+end
+
+--- Does a price addon (Auctionator or TradeSkillMaster) have a reading for this item,
+-- fresh or old? Its tooltip lines show that reading whatever number Make Space judged by,
+-- so a price repeated under the hint adds nothing.
+local function addonShowsPrice(item)
+  return type(item.livePrice) == "number" or type(item.stalePrice) == "number"
+end
+
 --- The shipped prices are too old to base a green on.
 local function snapshotTooOld(state)
   local age = state and state.priceAgeDays
@@ -205,8 +222,11 @@ end
 local function priceNote(item, ceiling, source)
   local money = MakeSpace.Verdict.FormatMoney
   -- A live price is the real price now ("about"); the snapshot is a cheap-end
-  -- ceiling ("up to").
-  local approx = source == "live" and "about " or "up to "
+  -- ceiling ("up to"); a floor is a lowest price ("from"), so it is rounded down.
+  local approx = source == "live" and "about " or source == "floor" and "from " or "up to "
+  if source == "floor" then
+    ceiling = ceiling < COPPER_PER_SILVER and ceiling or math.floor(ceiling / COPPER_PER_SILVER) * COPPER_PER_SILVER
+  end
   local vendor = item.sellPrice or 0
   local vendorText = vendor > 0 and ("vendor " .. money(vendor)) or "no vendor price"
   return vendorText:sub(1, 1):upper() .. vendorText:sub(2) .. ", auction " .. approx .. money(roundToSilver(ceiling))
@@ -330,6 +350,8 @@ end
 
 MakeSpace.Auction.IsTradeable = isTradeable
 MakeSpace.Auction.SellLimit = sellLimit
+MakeSpace.Auction.SteadyLiveFloor = steadyLiveFloor
+MakeSpace.Auction.AddonShowsPrice = addonShowsPrice
 MakeSpace.Auction.BonusKey = bonusKey
 MakeSpace.Auction.SnapshotCeilingFor = snapshotCeilingFor
 MakeSpace.Auction.LiveCeiling = liveCeiling

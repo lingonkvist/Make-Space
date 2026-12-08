@@ -338,6 +338,16 @@ describe("tooltip basic output", function()
     assert.are.equal(2, #tt.lines)
   end)
 
+  it("leaves the price row out when a price addon shows its own number right above", function()
+    MakeSpace.Data.ReagentProfessions = {}
+    MakeSpace.Scanner = {
+      GetResult = function() return { auctionNote = "Vendor 5c, auction up to 8s", auctionNoteLive = true } end,
+    }
+    local tt = makeTooltip("|cff...|Hitem:16645:...|h[Page 1]|h|r", "ContainerFrame1", 0, 5)
+    MakeSpace.Tooltip.OnTooltipSetItem(tt)
+    assert.are.equal(0, #tt.lines)
+  end)
+
   it("explains the missing dot when the auction pays more: no verdict, one price row", function()
     MakeSpace.Data.ReagentProfessions = {}
     MakeSpace.Scanner = {

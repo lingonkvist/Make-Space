@@ -3128,6 +3128,40 @@ describe("Auction price per version of an item", function()
     MakeSpace.Data.AuctionVariantCeiling = nil
   end)
 
+  -- Auctionator's price is the cheapest version's, so it is a floor for every version.
+  -- A steady one far over the vendor price makes "consider auctioning" true for a
+  -- version the data has no price for, though the dearest version's price is not.
+  it("a version with no price is a yellow hint when Auctionator's steady price is far over the vendor's", function()
+    local unlisted = {}
+    for k, v in pairs(gear) do unlisted[k] = v end
+    unlisted.bonusKey = "12723"
+    unlisted.livePrice, unlisted.liveAge, unlisted.liveSteady = 5000, 0, true
+    MakeSpace.Data.AuctionVariantCeiling = { [777010] = { ["12744"] = 8000, ["12745"] = 9000, ["12746"] = 9000 } }
+    local verdict, reason, _, _, rule = MakeSpace.Verdict.Evaluate(unlisted, state)
+    assert.are.equal("yellow", verdict)
+    assert.are.equal("sell_at_vendor", rule)
+    -- the price quoted is the floor, "from", never the dearest version's
+    assert.are.equal("Consider auctioning (vendor 7s 25c, auction from 50s)", reason)
+    -- a lone reading is not enough to say it
+    unlisted.liveSteady = false
+    assert.is_nil((MakeSpace.Verdict.Evaluate(unlisted, state)))
+    -- nor is a floor that is not clearly over the vendor price
+    unlisted.liveSteady, unlisted.livePrice = true, 700
+    assert.is_nil((MakeSpace.Verdict.Evaluate(unlisted, state)))
+    MakeSpace.Data.AuctionVariantCeiling = nil
+  end)
+
+  it("a floor is rounded down, never up", function()
+    local unlisted = {}
+    for k, v in pairs(gear) do unlisted[k] = v end
+    unlisted.bonusKey = "12723"
+    unlisted.livePrice, unlisted.liveAge, unlisted.liveSteady = 5290, 0, true
+    MakeSpace.Data.AuctionVariantCeiling = { [777010] = { ["12744"] = 8000, ["12745"] = 9000, ["12746"] = 9000 } }
+    local _, reason = MakeSpace.Verdict.Evaluate(unlisted, state)
+    assert.are.equal("Consider auctioning (vendor 7s 25c, auction from 52s)", reason)
+    MakeSpace.Data.AuctionVariantCeiling = nil
+  end)
+
   it("an item marked as having versions but none priced stays silent", function()
     MakeSpace.Data.AuctionPriceCeiling = { [777010] = 800 }
     MakeSpace.Data.AuctionVariantCeiling = { [777010] = {} }
@@ -4040,6 +4074,59 @@ describe("Green gear the auction pays well for", function()
     assert.are.equal("yellow", verdict)
     assert.are.equal("Consider auctioning", heading.title)
     assert.are.equal("Vendor 3s, auction up to 50s", heading.detail)
+  end)
+end)
+
+describe("Price text when a price addon already shows the price", function()
+  local function item(overrides)
+    local base = { id = 42001, classID = 4, subClassID = 2, quality = 2, itemLevel = 20,
+      reqLevel = 18, sellPrice = 300, count = 1, isBound = false,
+      equippedInSlots = { { quality = 2, itemLevel = 25 } } }
+    for k, v in pairs(overrides or {}) do base[k] = v end
+    return base
+  end
+  local function hintFor(overrides)
+    local saved = MakeSpace.Data.AuctionPriceCeiling
+    MakeSpace.Data.AuctionPriceCeiling = { [42001] = 5000 }
+    local verdict, _, _, _, _, heading = MakeSpace.Verdict.Evaluate(item(overrides),
+        { level = 20, professionNames = {}, professionsKnown = true })
+    MakeSpace.Data.AuctionPriceCeiling = saved
+    return verdict, heading
+  end
+
+  -- The addon's tooltip shows its own reading whatever number Make Space judged by, so
+  -- a reading that was not used (a lowball, a lone one, an old one) still shows there.
+  it("a hint on the snapshot's price drops the price when the addon has a reading it did not use", function()
+    local verdict, heading = hintFor({ livePrice = 100, liveAge = 0 })
+    assert.are.equal("yellow", verdict)
+    assert.are.equal("Consider auctioning", heading.title)
+    assert.is_nil(heading.detail)
+  end)
+
+  it("an old reading counts too", function()
+    local _, heading = hintFor({ stalePrice = 100, staleAge = 5 })
+    assert.is_nil(heading.detail)
+  end)
+
+  it("with no reading at all the price stays, since nothing else shows it", function()
+    local _, heading = hintFor({})
+    assert.are.equal("Vendor 3s, auction up to 50s", heading.detail)
+  end)
+
+  it("flags the price line as shown by the addon for a reading that was not the number used", function()
+    local saved = MakeSpace.Data.AuctionPriceCeiling
+    MakeSpace.Data.AuctionPriceCeiling = { [3827] = 5000 }
+    local function judge(fields)
+      local potion = { id = 3827, classID = 0, subClassID = 1, quality = 1, reqLevel = 35, count = 1, sellPrice = 300 }
+      for k, v in pairs(fields) do potion[k] = v end
+      return MakeSpace.Verdict.Judge(potion, { level = 48, playerClass = "WARRIOR", professionNames = {}, professionSkillLines = {} })
+    end
+    -- a lone reading is not quoted, the snapshot is, but the addon still shows its own
+    local lone = judge({ livePrice = 900, liveAge = 0, liveSteady = false })
+    assert.is_truthy(lone.auctionNote and lone.auctionNote:find("auction up to", 1, true))
+    assert.is_true(lone.auctionNoteLive)
+    assert.is_truthy(not judge({}).auctionNoteLive)
+    MakeSpace.Data.AuctionPriceCeiling = saved
   end)
 end)
 

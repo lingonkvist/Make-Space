@@ -239,9 +239,9 @@ local function hasRoom(reserved)
   return linesAdded + (reserved or 0) < MAX_TOOLTIP_LINES
 end
 
--- The price line stays even with Auctionator installed: MakeSpace's number is
--- its own judgement (an average, or the snapshot) and it is what makes a hint that
--- suggests the auction house, or a missing dot, make sense.
+-- The price line is left out when Auctionator or TradeSkillMaster has a price for the
+-- item, since their lines already show it. With no such reading it is what makes a hint
+-- that suggests the auction house, or a missing dot, make sense.
 local function addPriceNote(tooltip, result)
   -- A stack worth next to nothing says so in its reason; a vendor price under "Safe to delete" would send mixed signals.
   if not (result and result.auctionNote) or result.worthLittle then return end
@@ -635,8 +635,8 @@ function MakeSpace.Tooltip.OnTooltipSetItem(tooltip)
     if showUses and (profEntries or spareConsumable) and questIDs and not isVendorReagent then
       row, inLog = openQuestRow(questIDs, profEntries)
     end
-    -- Auctionator's tooltip already shows its own number right above: repeating it
-    -- adds nothing. A price from the snapshot is Make Space's alone, so it stays.
+    -- A price addon's tooltip already shows its own number right above: repeating it
+    -- adds nothing. Only without one is the price Make Space's alone, so it stays.
     -- Within the line budget a quest in your log comes first, then the price, then
     -- any other quest row.
     if showVerdict and not (result and result.auctionNoteLive) and hasRoom(inLog and 1 or 0) then
@@ -647,7 +647,7 @@ function MakeSpace.Tooltip.OnTooltipSetItem(tooltip)
   else
     -- An item that would have been green but sells for more at auction: say so,
     -- so the missing dot is not a mystery. One row, leaving room for one more.
-    if showVerdict then addPriceNote(tooltip, result) end
+    if showVerdict and not (result and result.auctionNoteLive) then addPriceNote(tooltip, result) end
     if showUses then renderContextRows(tooltip, itemID, profEntries, questIDs, isVendorReagent) end
   end
 

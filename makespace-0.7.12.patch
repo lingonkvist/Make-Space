@@ -1,0 +1,1054 @@
+diff --git a/DESIGN.md b/DESIGN.md
+index 9116d67..1de8ea3 100644
+--- a/DESIGN.md
++++ b/DESIGN.md
+@@ -23,7 +23,7 @@ Keep it short. An entry needs a reason, or it does not belong. When a test enfor
+ | `progress.lua` | Whether a profession is being leveled (idle or settling). |
+ | `bank.lua` | What a verdict means once the item is banked. |
+ | `makeroom.lua` | Pure plan for full bags and the loot window. |
+-| `scanner.lua` | The only module that reads the game for item data. Gathers, judges, caches. |
++| `scanner.lua` | The only module that reads the game for item data. Gathers and judges. |
+ | `overlay.lua`, `tooltip.lua`, `menu.lua`, `lootbutton.lua` | Paint dots, hover text, the mark menu, the delete button. |
+ | `overrides.lua`, `commands.lua`, `dump.lua` | Player marks, slash commands, inventory dump. |
+ | `MakeSpace.lua` | Events and wiring. |
+@@ -37,13 +37,13 @@ Keep it short. An entry needs a reason, or it does not belong. When a test enfor
+ - **Old or missing auction data only ever blocks a green, never grants one:** `tests/verdict_spec.lua`, "Old Auctionator readings only ever block".
+ - **A delete runs only if the slot still holds the planned item and stack:** `tests/lootbutton_spec.lua`.
+ - **Verdict, makeroom, bank and safety stay pure** (no game calls). By convention: the tests load them without a client, and `tools/check_globals.js` catches stray globals.
+-- **The scanner's cache key must include every input a verdict uses.** No test catches a missing one. When a rule reads a new item field, add it to the key in `scanner.lua`.
++- **Nothing but tooltip reads is remembered between scans.** Verdicts used to be cached under a hand-kept key of about 40 fields. A missing field left a stale verdict and no test caught one (the level was never in the key; a level-up cleared the cache by hand). A judgement costs 15 to 40 microseconds per item in a plain Lua runtime, so a full scan of the bags is milliseconds and the cache saved nothing worth that risk. `/makespace status` shows how long the last scan took, to check that in the game. Tooltip reads stay kept per item link, since setting a tooltip is the slow part (0.7.12). Tested in `tests/scanner_spec.lua`, "verdicts follow the player, with nothing to clear".
+ 
+ ## Adding a rule
+ 
+ 1. Write the failing test in `tests/verdict_spec.lua`.
+ 2. Add the rule to `RULES` in `verdict.lua`, with its wording in `notes.lua`.
+-3. New item field: gather it in `scanner.lua` and add it to the cache key.
++3. New item field: gather it in `scanner.lua`.
+ 4. New event that changes verdicts: handle it in `MakeSpace.lua`.
+ 5. Run `python3 -I tests/run_tests.py`, then say what to look at in game.
+ 
+@@ -92,7 +92,8 @@ Keep it short. An entry needs a reason, or it does not belong. When a test enfor
+ - **A price borrowed from another version is never quoted, but a floor is.** When the player's version of a random-suffix item has no price and the dearest listed version stands in, that price keeps a green away but is not quoted as "auction up to ...", since it belongs to another version (0.7.9). Auctionator's steady price is the cheapest version's, so every version fetches at least that: when it is clearly over the sell limit the item gets the yellow "Consider auctioning (vendor 4s 14c, auction from 50s)", rounded down. A lone reading, an old one or one near the vendor price still says nothing. Found on a Grizzly Jerkin of Intellect, worth 50s against a 4s 14c vendor price, that had no dot at all (0.7.11).
+ - **A price line is shown only when no price addon has a reading for the item.** Auctionator and TradeSkillMaster print their own price on the tooltip, so Make Space's "Vendor 4s 14c, auction up to 54s" under "Consider auctioning" repeated it. `Auction.AddonShowsPrice` (a fresh or an old reading) now decides, whatever number the hint was judged by: a lowball or a lone reading that was not used is still on the addon's tooltip. It covers the hint's detail, the price line under any yellow and the note that explains a missing dot. With no reading, or no addon, the price stays (0.7.11).
+ - **Items that only matter inside their dungeon are a hand-kept list** (`data/dungeon_items.lua`, with the dungeon's name for the hint). They are green only when `GetInstanceInfo` says you are out in the world (`"none"`), and then they lift the quest protections. Inside any instance, or when the call gives nothing, they say nothing. An earlier draft compared the instance ID with the dungeon's (229 for Blackrock Spire in Classic); that makes a wrong ID in Forever a wrong green, so the check does not use an ID. The place is part of the player state and of the cache key, and `PLAYER_ENTERING_WORLD` and `ZONE_CHANGED_NEW_AREA` rescan without clearing the cache. Omokk's Head (12534) is the first entry: it drops again each run. Risk accepted: leaving the dungeon mid-run and deleting it means waiting for the reset (0.7.9).
+-- **Mage scrolls are a generated list**, because nothing in an item's fields marks them. Every untranslated "Scroll: ..." for Comprehension has the description "A Mage can decipher this with their Comprehension skill." in the item table, and `tools/build_mage_scrolls.py` collects those. The hint is yellow for every class, since a non-Mage can only sell it, and carries the auction price when one is known (0.7.9). A scroll the list lacks is also caught by its name: a consumable of the Scroll subclass named "Scroll: " and capitals only (0.7.10).
++- **Mage scrolls are found by their name.** Nothing in an item's fields marks them, but every untranslated one is a consumable of the Scroll subclass named "Scroll: " and a scrambled name in capitals, in the game's tables as in the bags. The rule reads that, so a scroll added in a later patch is caught with no list to keep up. 0.7.9 shipped a generated list (`tools/build_mage_scrolls.py`) and 0.7.10 added the name as a net under it; the list went in 0.7.12 once every one of its 17 names was shown to match the pattern (a test keeps them). A client in another language that names them differently gets no hint, which is the quiet way to be wrong. The hint is yellow for every class, since a non-Mage can only sell it, and carries the auction price when one is known.
++- **`cheapIsGreen` and `worthlessIsGreen` stay two flags.** Both turn a hint into a green for a stack worth next to nothing, and they look like one. They are not: `cheapIsGreen` also needs a vendor price and a tradeable item, words it "Cheap to rebuy", and drops the hint silently when it cannot be green, while `worthlessIsGreen` needs the auction price line to say "not worth listing", keeps the hint's own name and leaves the hint standing. Only the value test is shared (`costsNextToNothing`) (0.7.12).
+ - **The addon sits under Inventory in the AddOns list** (`## Category: Inventory`, the game's own name for bag, bank and guild bank addons) (0.7.6).
+ - **A dot is checked against the button that carries it.** A bag addon that recycles a button for an empty slot never calls us, so a dot whose button shows no icon is hidden on every scan and again when the button is shown (0.7.6).
+ 
+diff --git a/MakeSpace.lua b/MakeSpace.lua
+index ea657fb..257d027 100644
+--- a/MakeSpace.lua
++++ b/MakeSpace.lua
+@@ -61,19 +61,14 @@ local function hookAuctionatorPrices()
+   end
+ end
+ 
+-local function invalidateAndRescan()
+-  MakeSpace.Scanner.ClearCache()
+-  rescanAll()
+-end
+-
+ -- A new level changes what is outdated. The client can still report the old
+ -- level for a moment after the event, so the bags are scanned once more after
+ -- a short wait.
+ local LEVEL_UP_RESCAN_DELAY_SECONDS = 2
+ local function onPlayerLevelUp()
+-  invalidateAndRescan()
++  rescanAll()
+   if not (C_Timer and C_Timer.After) then return end
+-  C_Timer.After(LEVEL_UP_RESCAN_DELAY_SECONDS, invalidateAndRescan)
++  C_Timer.After(LEVEL_UP_RESCAN_DELAY_SECONDS, rescanAll)
+ end
+ 
+ -- Loot window: read it, work out what is worth a slot, repaint. LOOT_SLOT_CLEARED
+@@ -149,7 +144,7 @@ local TOOLTIP_SETTINGS = { tooltipVerdict = true, tooltipUses = true }
+ local function onSettingChanged(key)
+   if TOOLTIP_SETTINGS[key] then return end
+   if key == "priceSource" then MakeSpace.Live.ClearCache() end
+-  invalidateAndRescan()
++  rescanAll()
+   -- What is drawn may have changed with the scan results the same (yellow dots
+   -- off), and Baganator only redraws a button it is asked to.
+   MakeSpace.Overlay.RefreshBagAddons()
+@@ -262,21 +257,21 @@ local EVENT_HANDLERS = {
+   GET_ITEM_INFO_RECEIVED = rescanSoon,
+   ITEM_DATA_LOAD_RESULT  = rescanSoon,
+   PLAYER_LEVEL_UP        = onPlayerLevelUp,
+-  QUEST_TURNED_IN        = invalidateAndRescan,
+-  QUEST_ACCEPTED         = invalidateAndRescan,
+-  QUEST_REMOVED          = invalidateAndRescan,
+-  SKILL_LINES_CHANGED    = invalidateAndRescan,
++  QUEST_TURNED_IN        = rescanAll,
++  QUEST_ACCEPTED         = rescanAll,
++  QUEST_REMOVED          = rescanAll,
++  SKILL_LINES_CHANGED    = rescanAll,
+   SPELLS_CHANGED         = function(self)
+     -- Learning a recipe changes what every copy of it in the bags says.
+     MakeSpace.Scanner.ForgetKnownRecipes()
+-    invalidateAndRescan(self)
++    rescanAll()
+   end,
+-  PLAYER_EQUIPMENT_CHANGED = invalidateAndRescan,
++  PLAYER_EQUIPMENT_CHANGED = rescanAll,
+   PLAYER_ENTERING_WORLD  = rescanSoon,
+   ZONE_CHANGED_NEW_AREA  = rescanSoon,
+   EQUIPMENT_SETS_CHANGED = function(self)
+     MakeSpace.Scanner.ForgetEquipmentSets()
+-    invalidateAndRescan(self)
++    rescanAll()
+   end,
+   LOOT_OPENED            = onLootOpened,
+   LOOT_SLOT_CLEARED      = onLootChanged,
+diff --git a/MakeSpace.toc b/MakeSpace.toc
+index e8879eb..00bb52d 100644
+--- a/MakeSpace.toc
++++ b/MakeSpace.toc
+@@ -3,7 +3,7 @@
+ ## Notes: Colored dots on bag items that mark what to delete, vendor, bank or keep
+ ## Author: lingonkvist
+ ## Category: Inventory
+-## Version: 0.7.11
++## Version: 0.7.12
+ ## IconTexture: Interface\AddOns\MakeSpace\textures\icon
+ ## SavedVariables: MakeSpaceAccountDB
+ ## SavedVariablesPerCharacter: MakeSpaceDB
+@@ -39,7 +39,6 @@ data\reagent_chains.lua
+ data\weapon_skills.lua
+ data\locked_items.lua
+ data\mana_consumables.lua
+-data\mage_scrolls.lua
+ data\dungeon_items.lua
+ data\consumable_tiers.lua
+ data\library_books.lua
+diff --git a/README.md b/README.md
+index 7281fc1..9064ab0 100644
+--- a/README.md
++++ b/README.md
+@@ -42,7 +42,7 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
+ - **Outleveled consumables:** food, drink, potions, elixirs, flasks and stat scrolls that need a level 10 or more below yours (16 from level 55). Food, drink and stat scrolls only when your bags hold a better one you can use. Potions say which to use instead: `Best for you: Major Healing Potion (level 45)`. Items with their own level limit, non-stat elixirs and food with an effect are left alone. A quest you could still take that wants the item is named under the hint.
+ - Bandages that heal under 20% of your health (`Heals 9% of your health`), with your best known bandage named when you have one.
+ - Mana potions, drinks and Intellect scrolls for classes that cannot use them.
+-- Mage scrolls (`Scroll: DOST OREM` and the rest; a new one is caught by its all-capitals name), with what the auction pays when it is known. A Mage deciphers them with Comprehension.
++- Mage scrolls (`Scroll: DOST OREM` and the rest, found by their all-capitals names), with what the auction pays when it is known. A Mage deciphers them with Comprehension.
+ - Dropped crafting materials that none of your professions use (once both primary slots are taken; not for Cooking, First Aid or Fishing materials).
+ - Quest starters whose quest you finished, when something may still want them later: `Later quests may want it`. Items a quest only hands out are green as before.
+ - Quest items for the other faction only.
+@@ -147,7 +147,7 @@ See `DESIGN.md` for the principles, the invariants and the ideas we turned down,
+ - `src/verdict.lua` decides and is pure. Use `Verdict.Judge` (named answer); `Evaluate` returns the same by position.
+ - `src/notes.lua` holds the wording of every yellow (reason, title, detail). `src/safety.lua` holds the protections that veto a green. `src/bank.lua` turns a verdict into what the bank shows.
+ - `src/auction.lua` joins the live price, the snapshot and the curves in `src/curves.lua`. A new price rule goes there, a new per-kind setting in `curves.lua`.
+-- `src/scanner.lua` is the only module that reads the game and caches verdicts. Add any new verdict input to its cache key.
++- `src/scanner.lua` is the only module that reads the game. It judges every item again on every scan, so a new verdict input needs no other bookkeeping.
+ - `src/overlay.lua` paints dots and glows, `src/tooltip.lua` adds hover text, `src/makeroom.lua` plans the deletes (pure), `src/lootbutton.lua` is the delete button.
+ - `tools/` rebuilds the data in `data/` (auction prices, reagent professions, weapon skills, locked items, consumable tiers, library books, quest availability) and the textures. Most scripts have a `--selftest`, which CI runs.
+ - Release: bump `## Version` in `MakeSpace.toc`, tag, and let the packager build it.
+diff --git a/data/mage_scrolls.lua b/data/mage_scrolls.lua
+deleted file mode 100644
+index d7de90a..0000000
+--- a/data/mage_scrolls.lua
++++ /dev/null
+@@ -1,26 +0,0 @@
+--- MakeSpace: the untranslated scrolls a Mage deciphers with Comprehension
+--- Generated from wago.tools DB2 build 1.60.1.71037. Do not edit by hand.
+--- 17 items.
+-
+-MakeSpace      = MakeSpace or {}
+-MakeSpace.Data = MakeSpace.Data or {}
+-
+-MakeSpace.Data.MageScrolls = {
+-  [211780] = "Scroll: KWYJIBO",
+-  [211784] = "Scroll: WUBBA WUBBA",
+-  [211785] = "Scroll: CWAL",
+-  [211786] = "Scroll: CHAP BALK WELLES",
+-  [211787] = "Scroll: LOWER PING WHOMEVER",
+-  [211853] = "Scroll: VOCE WELL",
+-  [211854] = "Scroll: OMIT KESA",
+-  [211855] = "Scroll: STHENIC LUNATE",
+-  [213543] = "Scroll: UPDOG",
+-  [213544] = "Scroll: TOPAZ YORAK",
+-  [213545] = "Scroll: PEATCHY ATTAX",
+-  [213546] = "Scroll: SHOOBEEDOOP",
+-  [213547] = "Scroll: THAW WORDS",
+-  [281015] = "Scroll: DOST OREM",
+-  [281016] = "Scroll: FORGOT HOOF THUD",
+-  [281017] = "Scroll: KEEP CLEF FOCI",
+-  [281018] = "Scroll: RARE SERVICHI RADAR",
+-}
+diff --git a/src/commands.lua b/src/commands.lua
+index 006e079..d2da3fb 100644
+--- a/src/commands.lua
++++ b/src/commands.lua
+@@ -60,7 +60,6 @@ local function lookupItemLinkByName(name)
+ end
+ 
+ local function refreshDots()
+-  MakeSpace.Scanner.ClearCache()
+   MakeSpace.Scanner.ScanAll()
+   MakeSpace.Overlay.UpdateAll()
+ end
+@@ -98,6 +97,11 @@ function MakeSpace.Commands.SetupFacts()
+       local counts = MakeSpace.Scanner.Counts()
+       return counts.items .. " (" .. counts.green .. " green, " .. counts.yellow .. " yellow)"
+     end },
++    { key = "scanTime", label = "Last scan", read = function()
++      local ms = MakeSpace.Scanner.LastScanMilliseconds()
++      if not ms then return "not timed" end
++      return string.format("%.1f ms for %d items", ms, MakeSpace.Scanner.Counts().items)
++    end },
+     { key = "data", label = "Data", read = function()
+       return sizeOf(MakeSpace.Data.QuestItems) .. " quest items, "
+         .. sizeOf(MakeSpace.Data.ReagentProfessions) .. " recipe reagents"
+diff --git a/src/menu.lua b/src/menu.lua
+index 92ab7f7..ed8413c 100644
+--- a/src/menu.lua
++++ b/src/menu.lua
+@@ -165,7 +165,6 @@ function MakeSpace.Menu.Open(bagID, slotID)
+     frame:SetScript("OnClick", function()
+       MakeSpace.Overrides.Set(itemID, row.mark, itemName)
+       close()
+-      MakeSpace.Scanner.ClearCache()
+       MakeSpace.Scanner.ScanAll()
+       MakeSpace.Overlay.UpdateAll()
+     end)
+diff --git a/src/scanner.lua b/src/scanner.lua
+index e1e9df4..ff5f2a9 100644
+--- a/src/scanner.lua
++++ b/src/scanner.lua
+@@ -10,10 +10,8 @@
+ MakeSpace = MakeSpace or {}
+ MakeSpace.Scanner = {}
+ 
+--- Verdict cache: keyed by itemID
+--- Stores { verdict = "green"/"yellow"/nil, reason = "..." }
+--- Survives across scans, cleared when player state changes.
+-local verdictCache = {}
++-- How long the last scan took, when the client has a clock (debugprofilestop).
++local lastScanMilliseconds
+ 
+ -- Slot results: keyed by "bag:slot" string
+ -- Rebuilt on every scan. The overlay reads this.
+@@ -887,84 +885,6 @@ local function gatherItem(bag, slot, state)
+   return item
+ end
+ 
+---- Build a short string key from the player's profession set.
+--- Sorted so the key is stable regardless of iteration order.
+--- @param state table  Player state from getPlayerState()
+--- @return string      e.g. "164,171" for Blacksmithing+Alchemy
+-local function professionCacheKey(state)
+-  local parts = {}
+-  for name in pairs(state.professionNames or {}) do
+-    parts[#parts + 1] = name .. "=" .. tostring(state.professionRanks and state.professionRanks[name])
+-      .. (state.professionIdle and state.professionIdle[name] and "!"
+-          or state.professionSettling and state.professionSettling[name] and "~" or "")
+-  end
+-  table.sort(parts)
+-  local key = table.concat(parts, ",")
+-  if state.professionsKnown == false then key = key .. "?" end
+-  return key
+-end
+-
+---- Part of the cache key for the off-hand weapon a one-hander is compared against.
+-local function offHandKey(item)
+-  local off = item.offHand
+-  if not off then return "-" end
+-  return off.quality .. "/" .. off.itemLevel .. "/" .. tostring(off.dps)
+-end
+-
+---- Part of the cache key for the gear the item is compared against.
+-local function equippedKey(item)
+-  if not item.equippedInSlots then return "-" end
+-  local parts = {}
+-  for _, worn in ipairs(item.equippedInSlots) do
+-    parts[#parts + 1] = worn.quality .. "/" .. worn.itemLevel .. "/" .. tostring(worn.armor)
+-        .. "/" .. tostring(worn.dps) .. "/" .. tostring(worn.equipSlot)
+-  end
+-  return table.concat(parts, ",")
+-end
+-
+---- Evaluate one item through the verdict cache. The key holds every field the verdict
+--- reads (the bound state, since one itemID can be both soulbound and not; the
+--- profession set, which vendor reagent verdicts depend on). Add any new one to it.
+-local function evaluateCached(item, state, profKey)
+-  local cacheKey = item.id
+-      .. ":" .. tostring(item.isBound)
+-      .. ":" .. tostring(item.classID)
+-      .. ":" .. tostring(item.startsQuestCompleted)
+-      .. ":" .. tostring(item.allQuestObjectivesCompleted)
+-      .. ":" .. tostring(item.onOpenQuest)
+-      .. ":" .. tostring(item.isKept)
+-      .. ":" .. tostring(item.inEquipmentSet)
+-      .. ":" .. tostring(item.isFlagged)
+-      .. ":" .. tostring(item.isMarkedGreen)
+-      .. ":" .. tostring(item.count)
+-      .. ":" .. tostring(item.hasLoot)
+-      .. ":" .. tostring(item.requiredSkill) .. ":" .. tostring(item.recipeKnown) .. ":" .. tostring(item.restoresHealthOrMana) .. ":" .. tostring(item.givesBuff)
+-      .. ":" .. tostring(item.givesStats) .. ":" .. tostring(item.levelLimited)
+-      .. ":" .. tostring(item.restoresManaOnly)
+-      .. ":" .. tostring(item.hasEffect) .. ":" .. tostring(item.canBeUsed)
+-      .. ":" .. tostring(item.armor) .. ":" .. tostring(item.dps) .. ":" .. offHandKey(item)
+-      .. ":" .. tostring(item.healAmount) .. ":" .. tostring(item.healAmount and state.maxHealth and math.floor(state.maxHealth / 250))
+-      .. ":" .. tostring(state.bestBandageID)
+-      .. ":" .. tostring(item.betterInBags)
+-      .. ":" .. equippedKey(item)
+-      .. ":" .. tostring(item.bonusKey)
+-      .. ":" .. tostring(item.livePrice) .. ":" .. tostring(item.liveAge) .. ":" .. tostring(item.liveSteady)
+-      .. ":" .. tostring(item.stalePrice)
+-      .. ":" .. tostring(state.priceAgeDays)
+-      .. ":" .. tostring(state.cheapIsSafe)
+-      .. ":" .. tostring(state.instanceType)
+-      .. ":" .. tostring(item.isLocked and state.canPickLocks)
+-      .. ":" .. profKey
+-  local cached = verdictCache[cacheKey]
+-  if cached then return cached end
+-
+-  -- Judge says whether a vendor would take the green (the overlay pulses it at a
+-  -- vendor, the tooltip says "Safe to vendor"). A green you marked yourself is
+-  -- never offered to a vendor, so the result is kept as Judge made it.
+-  local result = MakeSpace.Verdict.Judge(item, state)
+-  verdictCache[cacheKey] = result
+-  return result
+-end
+ 
+ -- How many gray items may show a green dot at once (the cheapest ones).
+ local MAX_POOR_QUALITY_DOTS = 1
+@@ -1153,7 +1073,6 @@ end
+ local function scanAllSlots()
+   equipmentSetsThisScan = nil -- ask the client again, once, for this scan
+   local state = getPlayerState()
+-  local profKey = professionCacheKey(state)
+ 
+   -- Clear slot results, we're rebuilding from scratch
+   slotResults = {}
+@@ -1180,7 +1099,7 @@ local function scanAllSlots()
+ 
+       if item and not carried then
+         -- Banked on purpose, maybe for an alt: see Verdict.ForBank.
+-        local result = MakeSpace.Verdict.ForBank(evaluateCached(item, state, profKey),
++        local result = MakeSpace.Verdict.ForBank(MakeSpace.Verdict.Judge(item, state),
+             MakeSpace.Bags.IsWarbandBank(bag))
+         slotResults[key] = result
+         if result and result.tag == MakeSpace.Verdict.POOR_QUALITY_TAG then
+@@ -1191,7 +1110,7 @@ local function scanAllSlots()
+         if maxStack > 1 and (item.count or 1) < maxStack then
+           stackRoom[item.id] = (stackRoom[item.id] or 0) + maxStack - (item.count or 1)
+         end
+-        local result = evaluateCached(item, state, profKey)
++        local result = MakeSpace.Verdict.Judge(item, state)
+         slotResults[key] = result
+         junkCandidates[#junkCandidates + 1] = {
+           key = key, bag = bag, slot = slot, item = item, general = generalFree and true or false,
+@@ -1224,7 +1143,10 @@ local function signatureOf(result)
+ end
+ 
+ function MakeSpace.Scanner.ScanAll()
++  local clock = _G.debugprofilestop
++  local started = clock and clock()
+   scanAllSlots()
++  lastScanMilliseconds = started and (clock() - started) or nil
+   local signature, changed = {}, false
+   for key, result in pairs(slotResults) do
+     local sig = signatureOf(result)
+@@ -1238,6 +1160,11 @@ function MakeSpace.Scanner.ScanAll()
+   resultsChanged = changed
+ end
+ 
++--- How long the last scan took, in milliseconds, or nil when it was not timed.
++function MakeSpace.Scanner.LastScanMilliseconds()
++  return lastScanMilliseconds
++end
++
+ --- What MakeSpace thinks your professions are, for /makespace report.
+ function MakeSpace.Scanner.ProfessionSummary()
+   local state = getPlayerState()
+@@ -1503,14 +1430,9 @@ function MakeSpace.Scanner.DefaultVerdict(bag, slot)
+   return judged and judged.verdict or nil
+ end
+ 
+---- Clear the verdict cache. Call when player state changes.
+-function MakeSpace.Scanner.ClearCache()
+-  verdictCache = {}
+-end
+-
+---- Forget what was read from item tooltips. Not part of ClearCache: quests,
+--- skills and equipment change often and none of them change what an item's
+--- tooltip says, so clearing it there would only bring the cost back.
++--- Forget what was read from item tooltips. Skills, quests and equipment change often and
++-- none of them change what an item's tooltip says, so clearing it there would only bring
++-- the cost back.
+ function MakeSpace.Scanner.ClearTooltipCache()
+   tooltipFacts = {}
+   requestedItemData = {}
+@@ -1645,7 +1567,7 @@ end
+ function MakeSpace.Scanner.EvaluateItem(itemID, opensForLoot, link)
+   local item, state = lootItem(itemID, link, opensForLoot)
+   if not item then return nil end
+-  return evaluateCached(item, state, professionCacheKey(state))
++  return MakeSpace.Verdict.Judge(item, state)
+ end
+ 
+ --- Everything the verdict rules see for one item, for /makespace why.
+@@ -1676,7 +1598,7 @@ function MakeSpace.Scanner.Explain(itemID)
+     item = item,
+     fromBag = fromBag,
+     professionsKnown = state.professionsKnown,
+-    result = evaluateCached(item, state, professionCacheKey(state)),
++    result = MakeSpace.Verdict.Judge(item, state),
+     trace = MakeSpace.Verdict.Trace(item, state),
+     protections = MakeSpace.Safety.Protections(item),
+     faction = state.faction,
+diff --git a/src/verdict.lua b/src/verdict.lua
+index d685d19..9216645 100644
+--- a/src/verdict.lua
++++ b/src/verdict.lua
+@@ -1140,11 +1140,11 @@ local function evaluateUselessStatScroll(item, state)
+   return yellow("no_use_stat", CLASS_PLURALS[state.playerClass], "Intellect")
+ end
+ 
+--- The untranslated scrolls a Mage deciphers (data/mage_scrolls.lua). They drop all over
+--- the world and sell on the auction house, so each is a hint with the price beside it.
+--- Nothing in an item's fields marks them, hence the list. One the list has not got yet
+--- is still caught by its name: the untranslated ones are "Scroll:" and a scrambled name
+--- in capitals.
++-- The untranslated scrolls a Mage deciphers. They drop all over the world and sell on the
++-- auction house, so each is a hint with the price beside it. Nothing in an item's fields
++-- marks them but the name: "Scroll:" and a scrambled name in capitals, so a scroll added
++-- in a later patch is caught without a list to keep up to date. A client in another
++-- language that names them differently gets no hint, which is the quiet way to be wrong.
+ local SCROLL_SUBCLASS_ID = 4
+ local function looksLikeMageScroll(item)
+   return item.classID == 0 and item.subClassID == SCROLL_SUBCLASS_ID
+@@ -1152,8 +1152,7 @@ local function looksLikeMageScroll(item)
+ end
+ 
+ local function evaluateMageScroll(item, state)
+-  local scrolls = MakeSpace.Data and MakeSpace.Data.MageScrolls
+-  if not ((scrolls and scrolls[item.id]) or looksLikeMageScroll(item)) then return nil end
++  if not looksLikeMageScroll(item) then return nil end
+   if wantedByQuest(item, state) then return nil end
+   return yellow("mage_scroll", state.playerClass == "MAGE")
+ end
+@@ -1779,8 +1778,7 @@ local function runRule(rule, item, state)
+     local hinted = type(heading) == "table" and heading.hintsAuction == true
+     if notWorth and rule.worthlessIsGreen and greensForCheapStacks(state)
+         and (hinted or not rule.worthlessOnlyForAuctionHints) then
+-      local value = Auction.SlotValueIfKnown(item, state)
+-      if value and value <= worthLittleCopper(state)
++      if costsNextToNothing(item, state)
+           and not MakeSpace.Safety.Blocker(item, rule.worthlessOverrides or WORTHLESS_OVERRIDES) then
+         local ceiling, source = Auction.CeilingFor(item)
+         -- Say what the hint was ("Outleveled reagent, worth very little"), so the
+diff --git a/tests/commands_spec.lua b/tests/commands_spec.lua
+index 38b8902..ccdc6ea 100644
+--- a/tests/commands_spec.lua
++++ b/tests/commands_spec.lua
+@@ -216,7 +216,7 @@ describe("Commands: one list of setup facts for status and report", function()
+     local keys = {}
+     for _, fact in ipairs(MakeSpace.Commands.SetupFacts()) do keys[fact.key] = true end
+     for _, key in ipairs({ "bagUIs", "bagsScanned", "professionState", "dots", "data", "auctionPrices",
+-        "livePrices", "settings", "safetyChecks", "marks" }) do
++        "livePrices", "settings", "safetyChecks", "marks", "scanTime" }) do
+       assert.is_truthy(keys[key], key)
+     end
+   end)
+diff --git a/tests/data_spec.lua b/tests/data_spec.lua
+index 9404530..59d073e 100644
+--- a/tests/data_spec.lua
++++ b/tests/data_spec.lua
+@@ -9,7 +9,7 @@ local DATA_FILES = {
+   "reagent_professions", "reagent_chains", "vendor_reagents", "class_reagents",
+   "quest_items", "mana_consumables", "protected_items", "auction_prices_us_alliance", "auction_prices_us_horde",
+   "auction_prices_eu_alliance", "auction_prices_eu_horde", "library_books", "quest_availability", "consumable_tiers",
+-  "weapon_skills", "locked_items", "read_only_items", "mage_scrolls", "dungeon_items",
++  "weapon_skills", "locked_items", "read_only_items", "dungeon_items",
+ }
+ for _, file in ipairs(DATA_FILES) do
+   dofile("data/" .. file .. ".lua")
+@@ -46,7 +46,6 @@ describe("Data files: sizes", function()
+     assert.is_truthy(count(Data.VendorReagents) >= 10)
+     assert.is_truthy(count(Data.ClassReagents) >= 5)
+     assert.is_truthy(count(Data.ManaOnlyConsumables) >= 5)
+-    assert.is_truthy(count(Data.MageScrolls) >= 10)
+     assert.is_truthy(count(Data.DungeonItems) >= 1)
+     assert.is_truthy(count(Data.LibraryBooks) >= 30)
+     for _, market in ipairs(markets()) do
+@@ -56,11 +55,7 @@ describe("Data files: sizes", function()
+ end)
+ 
+ describe("Data files: shape", function()
+-  it("mage scrolls are item IDs with a name, and a dungeon item names where it drops", function()
+-    for id, name in pairs(Data.MageScrolls) do
+-      assert.are.equal("number", type(id))
+-      assert.is_truthy(name:find("^Scroll: "), name)
+-    end
++  it("a dungeon item names where it drops", function()
+     for id, entry in pairs(Data.DungeonItems) do
+       assert.are.equal("number", type(id))
+       assert.are.equal("string", type(entry.where))
+diff --git a/tests/entry_spec.lua b/tests/entry_spec.lua
+index ed530d3..f0556ab 100644
+--- a/tests/entry_spec.lua
++++ b/tests/entry_spec.lua
+@@ -2,7 +2,7 @@
+ -- cost a full bag scan, and one with items must still get one.
+ 
+ local handlers, scans, lootUpdates, hasLoot, planActive, opened, bagsShown, vendorSteps
+-local setupSteps, liveCleared, scannerCleared, bagAddonRefreshes
++local setupSteps, liveCleared, bagAddonRefreshes
+ 
+ local function loadEntry()
+   scans, lootUpdates, hasLoot, vendorSteps = 0, 0, false, {}
+@@ -20,7 +20,7 @@ local function loadEntry()
+   _G.CloseAllBags = nil
+   _G.ContainerFrameCombinedBags = { IsShown = function() return bagsShown end }
+   _G.MakeSpaceDB = nil
+-  setupSteps, liveCleared, scannerCleared, bagAddonRefreshes = {}, 0, 0, 0
++  setupSteps, liveCleared, bagAddonRefreshes = {}, 0, 0
+   _G.MakeSpace = {
+     Bags = {},
+     Settings = { Init = function() setupSteps[#setupSteps + 1] = "init" end },
+@@ -29,7 +29,6 @@ local function loadEntry()
+     Scanner = {
+       ScanAll = function() scans = scans + 1; vendorSteps[#vendorSteps + 1] = "scan" end,
+       SetVendorOpen = function(open) vendorSteps[#vendorSteps + 1] = "scanner:" .. tostring(open) end,
+-      ClearCache = function() scannerCleared = scannerCleared + 1 end,
+       HasLoot = function() return hasLoot end,
+       RefreshLoot = function() end,
+       ClearLoot = function() hasLoot = false end,
+@@ -49,13 +48,12 @@ local frameStandIn = { RegisterEvent = function() end, UnregisterEvent = functio
+ local function fire(event, ...) handlers(frameStandIn, event, ...) end
+ 
+ describe("Entry point: walking into or out of a dungeon", function()
+-  it("rescans without clearing the cache, since the place is part of the cache key", function()
++  it("rescans when you walk into or out of a dungeon", function()
+     loadEntry()
+     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+-      scans, scannerCleared = 0, 0
++      scans = 0
+       fire(event)
+       assert.are.equal(1, scans, event)
+-      assert.are.equal(0, scannerCleared, event)
+     end
+   end)
+ end)
+@@ -231,7 +229,6 @@ describe("Entry point: settings", function()
+     local before = scans
+     _G.MakeSpace.Settings.onChange("priceSource")
+     assert.are.equal(1, liveCleared)
+-    assert.are.equal(1, scannerCleared)
+     assert.are.equal(before + 1, scans)
+   end)
+ 
+@@ -240,7 +237,6 @@ describe("Entry point: settings", function()
+     fire("ADDON_LOADED", "MakeSpace")
+     _G.MakeSpace.Settings.onChange("showYellow")
+     assert.are.equal(0, liveCleared)
+-    assert.are.equal(1, scannerCleared)
+   end)
+ 
+   it("does nothing for the tooltip settings: tooltips are read when shown", function()
+@@ -250,7 +246,6 @@ describe("Entry point: settings", function()
+     _G.MakeSpace.Settings.onChange("tooltipVerdict")
+     _G.MakeSpace.Settings.onChange("tooltipUses")
+     assert.are.equal(before, scans)
+-    assert.are.equal(0, scannerCleared)
+     assert.are.equal(0, bagAddonRefreshes)
+   end)
+ 
+diff --git a/tests/menu_spec.lua b/tests/menu_spec.lua
+index ffbfeaf..9f90413 100644
+--- a/tests/menu_spec.lua
++++ b/tests/menu_spec.lua
+@@ -106,7 +106,7 @@ describe("Item menu frame", function()
+     _G.C_Item = { GetItemInfo = function() return "Linen Cloth" end }
+     local set = {}
+     MakeSpace.Scanner = { DefaultVerdict = function() return "green" end,
+-      ClearCache = function() end, ScanAll = function() end }
++      ScanAll = function() end }
+     MakeSpace.Overlay = { UpdateAll = function() end }
+     MakeSpace.Overrides = { Get = function() return nil end,
+       Set = function(id, mark, name) set.id, set.mark, set.name = id, mark, name end }
+diff --git a/tests/scanner_spec.lua b/tests/scanner_spec.lua
+index ac8cccf..a65c45e 100644
+--- a/tests/scanner_spec.lua
++++ b/tests/scanner_spec.lua
+@@ -396,7 +396,6 @@ describe("Scanner: a gray you can use", function()
+       RequestLoadItemDataByID = function(itemID) requested[#requested + 1] = itemID end,
+     }
+     MakeSpace.Scanner.ClearTooltipCache()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     local result = MakeSpace.Scanner.GetResult(0, 1)
+     _G.RETRIEVING_ITEM_INFO, _G.MakeSpaceSkillTipTextLeft1, _G.C_Item = nil, nil, nil
+@@ -474,7 +473,6 @@ describe("Scanner: white gear against what you wear", function()
+                NumLines = function() return #current end }
+     end
+     MakeSpace.Scanner.ClearTooltipCache()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     return MakeSpace.Scanner.GetResult(0, 1)
+   end
+@@ -538,7 +536,6 @@ describe("Scanner: an item that only matters inside its dungeon", function()
+     setUp({ [0] = { { id = 12534 } } }, { [0] = 0 })
+     MakeSpace.Data.DungeonItems = { [12534] = { where = "Lower Blackrock Spire" } }
+     _G.GetInstanceInfo = function() return "Name", instanceType, 1, "Normal", 5, 0, false, 229 end
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     local result = MakeSpace.Scanner.GetResult(0, 1)
+     MakeSpace.Data.DungeonItems = nil
+@@ -565,7 +562,6 @@ describe("Scanner: an item that only matters inside its dungeon", function()
+   it("says nothing when the game has no instance call", function()
+     setUp({ [0] = { { id = 12534 } } }, { [0] = 0 })
+     MakeSpace.Data.DungeonItems = { [12534] = { where = "Lower Blackrock Spire" } }
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     local result = MakeSpace.Scanner.GetResult(0, 1)
+     MakeSpace.Data.DungeonItems = nil
+@@ -593,7 +589,6 @@ describe("Scanner: a drink whose effect line shows up late", function()
+                SetBagItem = function() end, NumLines = function() return 2 end }
+     end
+     MakeSpace.Scanner.ClearTooltipCache()
+-    MakeSpace.Scanner.ClearCache()
+   end
+   local function resultNow()
+     MakeSpace.Scanner.ScanAll()
+@@ -639,7 +634,6 @@ describe("Scanner: a recipe you already know", function()
+                SetBagItem = function() end, NumLines = function() return 2 end }
+     end
+     MakeSpace.Scanner.ClearTooltipCache()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     return MakeSpace.Scanner.GetResult(0, 1)
+   end
+@@ -662,7 +656,6 @@ describe("Scanner: a recipe you already know", function()
+     assert.is_truthy(scan(true).verdict ~= "green")
+     line = "Already known"
+     MakeSpace.Scanner.ForgetKnownRecipes()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     assert.are.equal("green", MakeSpace.Scanner.GetResult(0, 1).verdict)
+   end)
+@@ -683,7 +676,6 @@ describe("Scanner: a finished quest item that you can use", function()
+                SetBagItem = function() end, NumLines = function() return 2 end }
+     end
+     MakeSpace.Scanner.ClearTooltipCache()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     local result = MakeSpace.Scanner.GetResult(0, 1)
+     MakeSpace.Data.QuestItems, MakeSpace.Data.QuestInfo = {}, {}
+@@ -717,7 +709,6 @@ describe("Scanner: a finished quest item that you can use", function()
+                SetBagItem = function() end, NumLines = function() return 2 end }
+     end
+     MakeSpace.Scanner.ClearTooltipCache()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     result = MakeSpace.Scanner.GetResult(0, 1)
+     MakeSpace.Data.QuestItems, MakeSpace.Data.QuestInfo = {}, {}
+@@ -735,7 +726,6 @@ describe("Scanner: gear in an equipment set", function()
+       GetItemIDs = function(setID) return sets[setID] or {} end,
+     }
+     MakeSpace.Scanner.ForgetEquipmentSets()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     return MakeSpace.Scanner.GetResult(0, 1)
+   end
+@@ -755,7 +745,6 @@ describe("Scanner: gear in an equipment set", function()
+     assert.is_nil(scan().verdict)
+     sets = { [7] = { [5] = 400 } }
+     MakeSpace.Scanner.ForgetEquipmentSets()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     assert.are.equal("green", MakeSpace.Scanner.GetResult(0, 1).verdict)
+   end)
+@@ -778,7 +767,6 @@ describe("Scanner: gear in an equipment set", function()
+       end,
+     }
+     MakeSpace.Scanner.ForgetEquipmentSets()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     assert.is_nil(MakeSpace.Scanner.GetResult(0, 1).verdict)
+   end)
+@@ -791,7 +779,6 @@ describe("Scanner: gear in an equipment set", function()
+       GetItemIDs = function() return {} end,
+     }
+     MakeSpace.Scanner.ForgetEquipmentSets()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     assert.are.equal(1, asked)
+   end)
+@@ -801,12 +788,10 @@ describe("Scanner: gear in an equipment set", function()
+     setUp({ [0] = { { id = 300 } } }, { [0] = 0 })
+     _G.C_EquipmentSet = nil
+     MakeSpace.Scanner.ForgetEquipmentSets()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     assert.are.equal("green", MakeSpace.Scanner.GetResult(0, 1).verdict)
+     _G.C_EquipmentSet = { GetEquipmentSetIDs = function() error("not on this client") end }
+     MakeSpace.Scanner.ForgetEquipmentSets()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     assert.are.equal("green", MakeSpace.Scanner.GetResult(0, 1).verdict)
+     _G.C_EquipmentSet = nil
+@@ -822,14 +807,12 @@ describe("Scanner: a quest item for the other faction", function()
+     savedInfo = MakeSpace.Data.QuestInfo
+     MakeSpace.Data.QuestItems = { [1003] = { 77 } }
+     MakeSpace.Data.QuestInfo = { [77] = { 1, 1, "Bounty", "A" } }
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     local result = MakeSpace.Scanner.GetResult(0, 1)
+     assert.are.equal("yellow", result.verdict)
+     assert.are.equal("Only used by Alliance quests", result.reason)
+     -- the same item for an Alliance player is just a quest item in progress
+     _G.UnitFactionGroup = function() return "Alliance" end
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     assert.is_truthy(MakeSpace.Scanner.GetResult(0, 1).reason ~= "Only used by Alliance quests")
+     MakeSpace.Data.QuestItems, MakeSpace.Data.QuestInfo = savedItems, savedInfo
+@@ -1040,7 +1023,6 @@ describe("Scanner: professions", function()
+   it("holds back profession-based greens when a Skills header is collapsed", function()
+     setUp({ [0] = {} }, {})
+     _G.GetSkillLineInfo = function() return "Professions", true, false end
+-    MakeSpace.Scanner.ClearCache()
+     local explained = MakeSpace.Scanner.Explain(100)
+     assert.is_false(explained.professionsKnown)
+   end)
+@@ -1052,7 +1034,6 @@ describe("Scanner: repeatable quests", function()
+     _G.C_QuestLog.IsQuestFlaggedCompleted = function() return true end
+     MakeSpace.Data.QuestItems = { [500] = { 55 } }
+     MakeSpace.Data.RepeatableQuests = repeatable and { [55] = true } or nil
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+   end
+ 
+@@ -1083,7 +1064,6 @@ describe("Scanner: low level gear that could be an upgrade", function()
+       if slot == 5 then return wornChest end
+       return nil
+     end
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     return MakeSpace.Scanner.GetResult(0, 1)
+   end
+@@ -1112,7 +1092,6 @@ describe("Scanner: the bank", function()
+     local layout = { [0] = carried }
+     for bag, cells in pairs(bank) do layout[bag] = cells end
+     setUp(layout, {})
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+   end
+ 
+@@ -1303,7 +1282,6 @@ describe("Scanner: deleting while the loot window is open", function()
+     -- the loot still has no room because the stack there is full.
+     bags[0][1] = false
+     freeByBag[0] = 1
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     assert.is_nil(MakeSpace.Scanner.GetResult(0, 1))
+     assert.are.equal(false, MakeSpace.Scanner.MakeRoomSummary().active) -- one free slot now fits the loot
+@@ -1507,7 +1485,6 @@ describe("Scanner: tooltip reads are kept", function()
+     giveCountingTooltip("Requires Alchemy (225)")
+     firstLine = "Recipe: Something"
+     MakeSpace.Scanner.ScanAll()
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     assert.are.equal(1, tipReads)
+   end)
+@@ -1542,14 +1519,13 @@ describe("Scanner: settings that change what is judged", function()
+       return judge(item, state)
+     end
+     withSettings({ cheapIsSafe = false }, function() MakeSpace.Scanner.ScanAll() end)
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     MakeSpace.Verdict.Judge = judge
+     assert.are.equal(false, seen[1])
+     assert.are.equal(true, seen[2])
+   end)
+ 
+-  it("judges again when the setting changes, without anyone clearing the cache", function()
++  it("judges every item on every scan, so a changed setting shows at once", function()
+     setUp({ [0] = { { id = 300 } } }, {})
+     local judged = 0
+     local judge = MakeSpace.Verdict.Judge
+@@ -1559,10 +1535,9 @@ describe("Scanner: settings that change what is judged", function()
+     end
+     MakeSpace.Scanner.ScanAll()
+     MakeSpace.Scanner.ScanAll()
+-    assert.are.equal(1, judged) -- same setting: the cached verdict is reused
+     withSettings({ cheapIsSafe = false }, function() MakeSpace.Scanner.ScanAll() end)
+     MakeSpace.Verdict.Judge = judge
+-    assert.are.equal(2, judged)
++    assert.are.equal(3, judged)
+   end)
+ 
+   it("makes no plan for the loot when the make-room setting is off", function()
+@@ -1575,8 +1550,42 @@ describe("Scanner: settings that change what is judged", function()
+       assert.are.equal(0, #MakeSpace.Scanner.PlannedDeletes())
+       assert.is_nil(MakeSpace.Scanner.GetResult(0, 2).glow)
+     end)
+-    MakeSpace.Scanner.ClearCache()
+     MakeSpace.Scanner.ScanAll()
+     assert.is_true(MakeSpace.Scanner.MakeRoomSummary().active) -- on again: the plan is back
+   end)
+ end)
++
++describe("Scanner: verdicts follow the player, with nothing to clear", function()
++  -- Nothing is remembered between scans, so a change in what the verdict reads can never
++  -- leave an old answer behind, whatever it is.
++  it("changes a gray's verdict when the level rises, with nothing cleared in between", function()
++    -- Odd Trinket sells for 5s: real money for a level 20, next to nothing at 60.
++    setUp({ [0] = { { id = 600 } } }, { [0] = 0 })
++    _G.UnitLevel = function() return 20 end
++    MakeSpace.Scanner.ScanAll()
++    assert.are.equal("yellow", MakeSpace.Scanner.GetResult(0, 1).verdict)
++    _G.UnitLevel = function() return 60 end
++    MakeSpace.Scanner.ScanAll()
++    local verdict = MakeSpace.Scanner.GetResult(0, 1).verdict
++    _G.UnitLevel = function() return 20 end -- the specs after this one share the client stand-in
++    assert.are.equal("green", verdict)
++  end)
++end)
++
++describe("Scanner: how long a scan takes", function()
++  it("reports the time of the last scan in milliseconds, when the client has a clock", function()
++    setUp({ [0] = { { id = 300 } } }, { [0] = 0 })
++    local now = 1000
++    _G.debugprofilestop = function() now = now + 7.5 return now end
++    MakeSpace.Scanner.ScanAll()
++    _G.debugprofilestop = nil
++    assert.are.equal(7.5, MakeSpace.Scanner.LastScanMilliseconds())
++  end)
++
++  it("says nothing without a clock", function()
++    setUp({ [0] = { { id = 300 } } }, { [0] = 0 })
++    _G.debugprofilestop = nil
++    MakeSpace.Scanner.ScanAll()
++    assert.is_nil(MakeSpace.Scanner.LastScanMilliseconds())
++  end)
++end)
+diff --git a/tests/verdict_spec.lua b/tests/verdict_spec.lua
+index b1818e4..6b45a9f 100644
+--- a/tests/verdict_spec.lua
++++ b/tests/verdict_spec.lua
+@@ -1340,82 +1340,69 @@ describe("Dungeon items that drop again", function()
+ end)
+ 
+ describe("Mage scrolls", function()
+-  local SCROLL = 281015
++  -- The untranslated scrolls carry a scrambled name in capitals and nothing else that
++  -- marks them, so the name is what is read.
+   local function scroll(overrides)
+-    local item = { id = SCROLL, classID = 0, subClassID = 4, quality = 1, count = 1, sellPrice = 15 }
++    local item = { id = 281015, name = "Scroll: DOST OREM", classID = 0, subClassID = 4, quality = 1,
++      count = 1, sellPrice = 15 }
+     for k, v in pairs(overrides or {}) do item[k] = v end
+     return item
+   end
+   local function stateFor(class)
+     return { level = 30, playerClass = class, professionNames = {}, professionSkillLines = {} }
+   end
+-  local function withScrolls(fn)
+-    local saved = MakeSpace.Data.MageScrolls
+-    MakeSpace.Data.MageScrolls = { [SCROLL] = "Scroll: DOST OREM" }
+-    fn()
+-    MakeSpace.Data.MageScrolls = saved
+-  end
+ 
+   it("is a yellow hint for a class that cannot read it, saying who uses it", function()
+-    withScrolls(function()
+-      local verdict, reason, _, _, rule, heading = MakeSpace.Verdict.Evaluate(scroll(), stateFor("WARRIOR"))
+-      assert.are.equal("yellow", verdict)
+-      assert.are.equal("mage_scroll", rule)
+-      assert.are.equal("Mage scroll", heading.title)
+-      assert.is_truthy(reason:find("Mages", 1, true))
+-    end)
++    local verdict, reason, _, _, rule, heading = MakeSpace.Verdict.Evaluate(scroll(), stateFor("WARRIOR"))
++    assert.are.equal("yellow", verdict)
++    assert.are.equal("mage_scroll", rule)
++    assert.are.equal("Mage scroll", heading.title)
++    assert.is_truthy(reason:find("Mages", 1, true))
+   end)
+ 
+   it("is a yellow hint for a Mage too, who can decipher it", function()
+-    withScrolls(function()
+-      local verdict, _, _, _, rule, heading = MakeSpace.Verdict.Evaluate(scroll(), stateFor("MAGE"))
+-      assert.are.equal("yellow", verdict)
+-      assert.are.equal("mage_scroll", rule)
+-      assert.is_truthy(heading.detail:find("Comprehension", 1, true))
+-    end)
++    local verdict, _, _, _, rule, heading = MakeSpace.Verdict.Evaluate(scroll(), stateFor("MAGE"))
++    assert.are.equal("yellow", verdict)
++    assert.are.equal("mage_scroll", rule)
++    assert.is_truthy(heading.detail:find("Comprehension", 1, true))
+   end)
+ 
+   it("is never a green, however little it is worth", function()
+-    withScrolls(function()
+-      local verdict = MakeSpace.Verdict.Evaluate(scroll({ sellPrice = 0 }), stateFor("WARRIOR"))
+-      assert.are.equal("yellow", verdict)
+-    end)
+-  end)
+-
+-  it("leaves other scrolls and consumables alone", function()
+-    withScrolls(function()
+-      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1 }), stateFor("WARRIOR"))))
+-    end)
++    assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(scroll({ sellPrice = 0 }), stateFor("WARRIOR"))))
+   end)
+ 
+   it("does not say what the auction pays, the price line does", function()
+-    withScrolls(function()
+-      for _, class in ipairs({ "MAGE", "WARRIOR" }) do
+-        local _, reason = MakeSpace.Verdict.Evaluate(scroll(), stateFor(class))
+-        assert.is_nil(reason:find("auction", 1, true))
+-      end
+-    end)
++    for _, class in ipairs({ "MAGE", "WARRIOR" }) do
++      local _, reason = MakeSpace.Verdict.Evaluate(scroll(), stateFor(class))
++      assert.is_nil(reason:find("auction", 1, true))
++    end
+   end)
+ 
+-  -- A scroll the list does not have yet, such as one added in a later patch: the
+-  -- untranslated ones all carry an all-capitals scrambled name.
+-  it("recognises an untranslated scroll by its all-capitals name, listed or not", function()
+-    withScrolls(function()
+-      local unlisted = scroll({ id = 1, name = "Scroll: LOWER PING WHOMEVER" })
+-      local verdict, _, _, _, rule = MakeSpace.Verdict.Evaluate(unlisted, stateFor("WARRIOR"))
+-      assert.are.equal("yellow", verdict)
+-      assert.are.equal("mage_scroll", rule)
+-    end)
++  -- Every undeciphered scroll in the game's item tables when this was written (build
++  -- 1.60.1.71037). A name the rule misses is a scroll that gets no hint.
++  it("recognises every untranslated scroll the game had in build 1.60.1", function()
++    local names = {
++      "Scroll: KWYJIBO", "Scroll: WUBBA WUBBA", "Scroll: CWAL", "Scroll: CHAP BALK WELLES",
++      "Scroll: LOWER PING WHOMEVER", "Scroll: VOCE WELL", "Scroll: OMIT KESA", "Scroll: STHENIC LUNATE",
++      "Scroll: UPDOG", "Scroll: TOPAZ YORAK", "Scroll: PEATCHY ATTAX", "Scroll: SHOOBEEDOOP",
++      "Scroll: THAW WORDS", "Scroll: DOST OREM", "Scroll: FORGOT HOOF THUD", "Scroll: KEEP CLEF FOCI",
++      "Scroll: RARE SERVICHI RADAR",
++    }
++    assert.are.equal(17, #names)
++    for _, name in ipairs(names) do
++      local verdict, _, _, _, rule = MakeSpace.Verdict.Evaluate(scroll({ name = name }), stateFor("WARRIOR"))
++      assert.are.equal("yellow", verdict, name)
++      assert.are.equal("mage_scroll", rule, name)
++    end
+   end)
+ 
+   it("does not take a translated scroll, another consumable or a quest item for one", function()
+-    withScrolls(function()
+-      local state = stateFor("WARRIOR")
+-      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, name = "Scroll: Create Mana Gem" }), state)))
+-      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, name = "Scroll of Agility" }), state)))
+-      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, subClassID = 1, name = "Scroll: ABC DEF" }), state)))
+-      assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ id = 1, classID = 12, name = "Scroll: ABC DEF" }), state)))
+-    end)
++    local state = stateFor("WARRIOR")
++    assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ name = "Scroll: Create Mana Gem" }), state)))
++    assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ name = "Scroll of Agility" }), state)))
++    assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ subClassID = 1, name = "Scroll: ABC DEF" }), state)))
++    assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ classID = 12, name = "Scroll: ABC DEF" }), state)))
++    assert.is_nil((MakeSpace.Verdict.Evaluate(scroll({ name = false }), state)))
+   end)
+ end)
+ 
+diff --git a/tools/build_mage_scrolls.py b/tools/build_mage_scrolls.py
+deleted file mode 100644
+index 609a5bc..0000000
+--- a/tools/build_mage_scrolls.py
++++ /dev/null
+@@ -1,93 +0,0 @@
+-#!/usr/bin/env python3
+-"""
+-Build data/mage_scrolls.lua from the game's item tables.
+-
+-The untranslated scrolls a Mage deciphers with Comprehension ("Scroll: DOST OREM")
+-all carry the same description in the item data. MakeSpace uses the list to say what
+-they are, since nothing in an item's fields does. Re-run it when a new Forever
+-build ships.
+-
+-Usage:
+-    python3 tools/build_mage_scrolls.py
+-    python3 tools/build_mage_scrolls.py --build 1.60.1.71037
+-    python3 tools/build_mage_scrolls.py --selftest
+-
+-Reads tools/source/<build>/ItemSparse.csv (wago.tools DB2 export). Stops without
+-writing when the columns it needs are missing or no scroll is found.
+-
+-Requirements: Python 3.8+, stdlib only.
+-"""
+-
+-import argparse
+-import csv
+-import os
+-import sys
+-
+-DESCRIPTION = "A Mage can decipher this with their Comprehension skill."
+-HERE = os.path.dirname(os.path.abspath(__file__))
+-DEFAULT_BUILD = "1.60.1.71037"
+-
+-
+-def find_scrolls(rows):
+-    """rows: list of dicts with ID, Description_lang, Display_lang. -> [(id, name)]"""
+-    found = []
+-    for row in rows:
+-        if row.get("Description_lang", "").strip() == DESCRIPTION:
+-            found.append((int(row["ID"]), row["Display_lang"]))
+-    return sorted(found)
+-
+-
+-def lua_text(scrolls, build):
+-    lines = [
+-        "-- MakeSpace: the untranslated scrolls a Mage deciphers with Comprehension",
+-        "-- Generated from wago.tools DB2 build %s. Do not edit by hand." % build,
+-        "-- %d items." % len(scrolls),
+-        "",
+-        "MakeSpace      = MakeSpace or {}",
+-        "MakeSpace.Data = MakeSpace.Data or {}",
+-        "",
+-        "MakeSpace.Data.MageScrolls = {",
+-    ]
+-    for item_id, name in scrolls:
+-        lines.append('  [%d] = "%s",' % (item_id, name.replace('"', '\\"')))
+-    lines.append("}")
+-    return "\n".join(lines) + "\n"
+-
+-
+-def selftest():
+-    rows = [
+-        {"ID": "2", "Description_lang": DESCRIPTION, "Display_lang": "Scroll: B"},
+-        {"ID": "1", "Description_lang": DESCRIPTION, "Display_lang": "Scroll: A"},
+-        {"ID": "3", "Description_lang": "Something else", "Display_lang": "Other"},
+-    ]
+-    assert find_scrolls(rows) == [(1, "Scroll: A"), (2, "Scroll: B")]
+-    text = lua_text(find_scrolls(rows), "x")
+-    assert '[1] = "Scroll: A",' in text and "Other" not in text
+-    print("selftest ok")
+-
+-
+-def main():
+-    parser = argparse.ArgumentParser()
+-    parser.add_argument("--build", default=DEFAULT_BUILD)
+-    parser.add_argument("--selftest", action="store_true")
+-    args = parser.parse_args()
+-    if args.selftest:
+-        selftest()
+-        return
+-    path = os.path.join(HERE, "source", args.build, "ItemSparse.csv")
+-    with open(path, encoding="utf-8", newline="") as handle:
+-        reader = csv.DictReader(handle)
+-        missing = [c for c in ("ID", "Description_lang", "Display_lang") if c not in (reader.fieldnames or [])]
+-        if missing:
+-            sys.exit("ItemSparse.csv has no column %s; it has: %s" % (", ".join(missing), reader.fieldnames))
+-        scrolls = find_scrolls(list(reader))
+-    if not scrolls:
+-        sys.exit("No scroll with the Comprehension description was found; nothing written.")
+-    out = os.path.join(HERE, "..", "data", "mage_scrolls.lua")
+-    with open(out, "w", encoding="utf-8", newline="\n") as handle:
+-        handle.write(lua_text(scrolls, args.build))
+-    print("wrote %d scrolls to data/mage_scrolls.lua" % len(scrolls))
+-
+-
+-if __name__ == "__main__":
+-    main()

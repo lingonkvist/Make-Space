@@ -70,7 +70,7 @@ Make Space ships auction data for Forever, so it can tell vendor trash from gear
 
 ### With Auctionator or TradeSkillMaster
 
-If you run Auctionator or TradeSkillMaster, Make Space uses their prices before its own snapshot, which is only the fallback. Auctionator is asked first, then TradeSkillMaster; `/makespace prices tsm` puts TradeSkillMaster first. The tooltip then says "auction about" instead of "auction up to".
+If you run Auctionator or TradeSkillMaster, Make Space uses their prices before its own snapshot, which is only the fallback. Auctionator is asked first, then TradeSkillMaster; `/makespace prices tsm` puts TradeSkillMaster first. Their own tooltip lines already show the price, so a hint says only "Consider auctioning" for an item they have a price for, and shows its own price line ("auction up to ...") only when they have none.
 
 - Judged on the typical reading of the last 3 days, not the latest scan, so one lone listing never lifts the price.
 - Reaches further than the snapshot: blue gear can get "Safe to vendor", and items the snapshot cannot price can be judged.

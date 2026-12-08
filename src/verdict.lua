@@ -1593,11 +1593,18 @@ end
 
 local function evaluateSellAtVendor(item, state)
   local check = checkSellAtVendor(item, state)
-  -- A price borrowed from another version only keeps a green away. Quoting it as this
-  -- item's auction price would be wrong by as much as the versions differ.
-  if check and check.settled and not check.passes and Auction.IsTradeable(item)
-      and check.source ~= "versions" then
-    return yellow("auction_it", Auction.PriceNote(item, check.ceiling, check.source), check.source == "live")
+  if check and check.settled and not check.passes and Auction.IsTradeable(item) then
+    if check.source ~= "versions" then
+      return yellow("auction_it", Auction.PriceNote(item, check.ceiling, check.source),
+          check.source == "live" or Auction.AddonShowsPrice(item))
+    end
+    -- A price borrowed from another version only keeps a green away: quoting it as this
+    -- item's price would be wrong by as much as the versions differ. What Auctionator
+    -- shows is the cheapest version's, so it is a floor, and it may be quoted as "from".
+    local floor = Auction.SteadyLiveFloor(item)
+    if floor and floor > check.limit then
+      return yellow("auction_it", Auction.PriceNote(item, floor, "floor"), true)
+    end
   end
   if not (check and check.passes) then return nil end
   local money = MakeSpace.Verdict.FormatMoney
@@ -1741,7 +1748,8 @@ end
 --- Run one rule and apply the safety check to a green.
 -- @return table  { verdict, reason, detail, tag, heading, blockedBy, auctionNote,
 --   auctionNoteLive, worthLittle }. worthLittle: a green that only says the stack
---   is worth next to nothing. auctionNoteLive: the note is Auctionator's own number.
+--   is worth next to nothing. auctionNoteLive: a price addon shows a price for the item
+--   itself, so the note would only repeat it.
 local function runRule(rule, item, state)
   local verdict, reason, detail, tag, heading = rule.evaluate(item, state)
   local answer = { verdict = verdict, reason = reason, detail = detail, tag = tag, heading = heading }
@@ -1764,7 +1772,8 @@ local function runRule(rule, item, state)
   if verdict == "yellow" and rule.showsAuctionPrice then
     local priceLine = rule.steadyPricesOnly and Auction.SteadyPriceLine or Auction.PriceLine
     local note, notWorth, noteIsLive = priceLine(item, state)
-    answer.auctionNote, answer.auctionNoteLive = note, noteIsLive
+    answer.auctionNote = note
+    answer.auctionNoteLive = note ~= nil and (noteIsLive or Auction.AddonShowsPrice(item)) or nil
     -- The auction pays too little to suggest it. When the whole stack is also
     -- worth next to nothing, it is safe to just vendor it.
     local hinted = type(heading) == "table" and heading.hintsAuction == true
@@ -1789,6 +1798,7 @@ local function runRule(rule, item, state)
       local pricey, note = Auction.Blocker(item, state)
       if pricey and not auctionPaysNothingWorthListing(item, state) then
         answer.blockedBy, answer.auctionNote = pricey, note
+        answer.auctionNoteLive = Auction.AddonShowsPrice(item) or nil
       end
     end
   end
