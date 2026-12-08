@@ -1,6 +1,7 @@
 -- MakeSpace: the scan button on the auction house window, and the offer to scan.
 -- The words and the choice of when to ask are pure (and tested); the frames are thin.
--- The button sits just under the window's lower left corner, over nothing. The offer
+-- The button sits in the window's title bar, at the left, where every tab has nothing
+-- (the tabs hang below the window). The offer
 -- is a small dialog that "Later", Escape or a click anywhere outside closes.
 
 MakeSpace = MakeSpace or {}
@@ -16,8 +17,8 @@ end
 
 --- The words of the offer.
 function MakeSpace.ScanUI.PromptText()
-  return "Make Space has no recent auction prices for your market, so it plays safe with"
-      .. " items that might sell well.\n\nScan the auction house now? It takes about 20 seconds."
+  return "Make Space has no recent auction prices, so it plays safe with items that might"
+      .. " sell well.\n\nScan the auction house now? It takes about 20 seconds."
 end
 
 -- ---------------------------------------------------------------------------
@@ -30,11 +31,12 @@ local function now() return (_G.time or os.time)() end
 local function context()
   local market, faction = MakeSpace.Scan.GameKey()
   local usable = MakeSpace.Scan.Usable(MakeSpaceAccountDB, market, faction, now())
+  local sample = MakeSpace.Live.SampleIds(MakeSpace.Data and MakeSpace.Data.AuctionPriceCeiling)
   return {
     enabled = MakeSpace.Settings == nil or MakeSpace.Settings.Get("scanPrompt") ~= false,
     ownHouse = MakeSpace.Scan.CannotStartBecause(faction) == nil,
     knownMarket = not tostring(market):find("unknown", 1, true),
-    covered = #MakeSpace.Live.SourceNames() > 0,
+    covered = MakeSpace.Live.GivesPrices(sample),
     usable = usable ~= nil,
     running = MakeSpace.Scan.IsRunning(),
   }
@@ -116,13 +118,14 @@ end
 
 local function buildButton(parent)
   button = CreateFrame("Button", "MakeSpaceScanButton", parent, "UIPanelButtonTemplate")
-  button:SetSize(110, 22)
-  button:SetPoint("TOPLEFT", parent, "BOTTOMLEFT", 4, 2)
+  button:SetSize(100, 22)
+  button:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -6)
   button:SetScript("OnClick", function() MakeSpace.Scan.StartFromGame() refreshButton() end)
   button:SetScript("OnEnter", function(self)
     if not GameTooltip then return end
-    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine("Scan the auction house", 1, 1, 1)
+    GameTooltip:AddLine("Reads every price here so Make Space can judge items by them.", nil, nil, nil, true)
     local market, faction = MakeSpace.Scan.GameKey()
     GameTooltip:AddLine(MakeSpace.Scan.StatusLine(MakeSpaceAccountDB, market, faction, now()), nil, nil, nil, true)
     if self.reason then GameTooltip:AddLine(self.reason, 1, 0.8, 0.2, true) end
@@ -134,6 +137,15 @@ local function buildButton(parent)
     waited = waited + (elapsed or 0)
     if waited >= 0.25 then waited = 0 refreshButton() end
   end)
+end
+
+--- For /makespace status: whether the offer would show now, or why not.
+function MakeSpace.ScanUI.OfferStatus()
+  local ok, show, why = pcall(function()
+    return MakeSpace.Scan.ShouldPrompt(MakeSpaceAccountDB or {}, context(), now())
+  end)
+  if not ok then return "unknown" end
+  return show and "would show at the auction house" or ("not shown: " .. tostring(why))
 end
 
 --- The auction house opened (after Scan.HouseOpened has noted which house it is).

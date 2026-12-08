@@ -21,7 +21,7 @@ local DEFINITIONS = {
     tooltip = "Which addon's auction prices are used first. When it has none for an item, the other is used, then the built-in price list." },
   { key = "scanPrompt", kind = "boolean", default = true,
     label = "Offer to scan the auction house",
-    tooltip = "Without Auctionator or TradeSkillMaster, offers to scan your faction's auction house for prices. At most once a day; the first Later waits 3 days." },
+    tooltip = "Asks to scan the auction house when Make Space has no recent prices. At most once a day; the first Later waits 3 days." },
   { key = "cheapIsSafe", kind = "boolean", default = true,
     label = "Cheap stacks are safe to delete",
     tooltip = "Items that would get a yellow hint, like a reagent for a profession you don't have, get a green dot when the whole stack is worth next to nothing." },

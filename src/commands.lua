@@ -127,7 +127,7 @@ function MakeSpace.Commands.SetupFacts()
       if house ~= "unknown" or MakeSpace.Scan.Session.ahOpen then
         line = line .. "; auction house open: " .. house
       end
-      return line
+      return line .. "; offer " .. MakeSpace.ScanUI.OfferStatus()
     end },
     { key = "settings", label = "Settings", read = function() return MakeSpace.Commands.SettingsText() end },
     { key = "safetyChecks", label = "Safety checks", read = function()
@@ -340,7 +340,7 @@ local COMMAND_HANDLERS = {
     print("  Alt-right-click an item in your bags to set its dot from a menu.")
     print("  /makespace prices auctionator|tsm - Which addon's prices come first (the other fills in)")
     print("  /makespace settings       - Open the options panel (Options > AddOns > Make Space)")
-    print("  /makespace scan           - Read the auction house (open at your faction's house) for prices")
+    print("  /makespace scan           - Read the auction house prices (open your own city's auction house)")
     print("  /makespace summary        - What the dots in your bags add up to")
     print("  /makespace help           - Show this message")
     print("  [item] can be a shift-clicked link, an item ID or an item name.")

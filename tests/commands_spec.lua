@@ -9,6 +9,7 @@ dofile("src/overrides.lua")
 dofile("src/curves.lua")
 dofile("src/auction.lua")
 dofile("src/scan.lua")
+dofile("src/scanui.lua")
 dofile("src/commands.lua")
 
 describe("Commands.TierLines", function()

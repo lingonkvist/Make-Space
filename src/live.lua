@@ -61,6 +61,53 @@ function MakeSpace.Live.TsmApi()
   return nil
 end
 
+-- An addon only "covers" the player's prices when it has seen a fair share of the
+-- commonly listed items lately: having it installed says nothing about its data.
+local COVERAGE_SAMPLE = 40
+local COVERED_SHARE = 0.5
+
+--- Evenly spread item ids out of a price table, for asking an addon about.
+-- @return table list of up to `count` ids, ascending
+function MakeSpace.Live.SampleIds(prices, count)
+  local ids = {}
+  for id in pairs(prices or {}) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local wanted = count or COVERAGE_SAMPLE
+  if #ids <= wanted then return ids end
+  local sample, step = {}, #ids / wanted
+  for i = 0, wanted - 1 do sample[#sample + 1] = ids[math.floor(i * step) + 1] end
+  return sample
+end
+
+--- The share of these items Auctionator has a price for, seen in the last few days.
+-- @param ids table  item ids
+-- @param api table|nil  Auctionator's API (defaults to the installed one)
+-- @return number 0 to 1
+function MakeSpace.Live.AuctionatorCoverage(ids, api)
+  api = api or MakeSpace.Live.Api()
+  if not api or not ids or #ids == 0 then return 0 end
+  local fresh = 0
+  for _, id in ipairs(ids) do
+    local link = "|cffffffff|Hitem:" .. id .. ":::::::::::::|h[x]|h|r"
+    local priceOk, price = pcall(api.GetAuctionPriceByItemLink, CALLER_ID, link)
+    local ageOk, age = pcall(api.GetAuctionAgeByItemLink, CALLER_ID, link)
+    if priceOk and ageOk and type(price) == "number" and price > 0
+        and type(age) == "number" and age >= 0 and age <= MakeSpace.Live.MAX_AGE_DAYS then
+      fresh = fresh + 1
+    end
+  end
+  return fresh / #ids
+end
+
+--- Does a price addon give this player prices, so that a scan of their own adds little?
+-- TradeSkillMaster does when it is there (its data comes from its app); Auctionator
+-- does when it has seen at least half of a spread of common items in the last days.
+function MakeSpace.Live.GivesPrices(sampleIds, tsm, api)
+  if tsm == nil then tsm = MakeSpace.Live.TsmApi() end
+  if tsm then return true end
+  return MakeSpace.Live.AuctionatorCoverage(sampleIds, api) >= COVERED_SHARE
+end
+
 --- The addons that can give a price, by name, for /makespace status.
 -- @return table list of names
 function MakeSpace.Live.SourceNames()

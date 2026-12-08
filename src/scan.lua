@@ -222,7 +222,7 @@ function MakeSpace.Scan.HouseOf(auctioneerFaction, auctioneerKnown)
   return "unknown"
 end
 
---- Is this the player's own faction's house, the only one a scan is offered at?
+--- Is this the player's own side's house, the only one a scan is offered at?
 function MakeSpace.Scan.IsOwnHouse(house, playerFaction)
   return (house == "Alliance" or house == "Horde") and house == playerFaction
 end
@@ -303,7 +303,7 @@ function MakeSpace.Scan.Usable(db, market, faction, nowSeconds)
     return nil, "the region or ruleset is not known"
   end
   local scan = MakeSpace.Scan.Stored(db, market, faction)
-  if not scan or type(scan.Ceiling) ~= "table" then return nil, "no scan of your faction's house" end
+  if not scan or type(scan.Ceiling) ~= "table" then return nil, "no scan yet" end
   if type(scan.time) ~= "number" or type(nowSeconds) ~= "number" then
     return nil, "the scan has no time"
   end
@@ -348,7 +348,7 @@ local PROMPT_MIN_SECONDS = 20 * 3600
 -- @return boolean, string|nil why not
 function MakeSpace.Scan.ShouldPrompt(db, ctx, nowSeconds)
   if not ctx.enabled then return false, "switched off in the options" end
-  if not ctx.ownHouse then return false, "not your faction's house" end
+  if not ctx.ownHouse then return false, "not your own auction house" end
   if ctx.running then return false, "a scan is running" end
   if not ctx.knownMarket then return false, "the region or ruleset is not known" end
   if ctx.usable then return false, "a fresh scan is in use" end
@@ -385,7 +385,7 @@ function MakeSpace.Scan.PromptReset(db) db.scanPrompt = nil end
 function MakeSpace.Scan.StatusLine(db, market, faction, nowSeconds)
   local scan = MakeSpace.Scan.Stored(db, market, faction)
   if not scan then
-    return "no scan of your faction's auction house yet (open the auction house and type /makespace scan; market " .. tostring(market) .. ")"
+    return "no scan yet (open the auction house and click Scan prices; market " .. tostring(market) .. ")"
   end
   local age = ""
   if type(nowSeconds) == "number" and type(scan.time) == "number" then
@@ -669,13 +669,13 @@ function MakeSpace.Scan.CannotStartBecause(playerFaction)
   end
   if session.house == "neutral" then
     return "This is the neutral auction house, which has its own prices and a larger cut."
-        .. " Scan at your own faction's house in your capital."
+        .. " Scan at your own city's auction house."
   end
   if session.house == "unknown" then
     return "Make Space cannot tell which auction house this is, so it will not file a scan."
   end
   if not MakeSpace.Scan.IsOwnHouse(session.house, playerFaction) then
-    return "This is the " .. session.house .. " auction house, not your faction's."
+    return "This is the " .. session.house .. " auction house. Scan at your own city's auction house."
   end
   local run = session.run
   if run and (run.state == "waiting" or run.state == "settling" or run.state == "reading" or run.state == "linking") then
