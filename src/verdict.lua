@@ -1600,7 +1600,7 @@ local function evaluateSellAtVendor(item, state)
     -- A price borrowed from another version only keeps a green away: quoting it as this
     -- item's price would be wrong by as much as the versions differ. What Auctionator
     -- shows is the cheapest version's, so it is a floor, and it may be quoted as "from".
-    local floor = Auction.SteadyLiveFloor(item)
+    local floor = Auction.LiveFloor(item)
     if floor and floor > check.limit then
       return yellow("auction_it", Auction.PriceNote(item, floor, "floor"), true)
     end

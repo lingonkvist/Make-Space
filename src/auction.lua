@@ -136,13 +136,13 @@ local function dearestVersionCeiling(item)
   return dearest
 end
 
---- A price Auctionator has held steady for days is the cheapest version's, so every
--- version of the item sells for about that much or more. That is enough to say "it may
--- fetch more at auction" for a version the data has no price for, though the dearest
--- version's price is not (it belongs to another version).
+--- A fresh price from Auctionator or TSM is the cheapest version's, so every version of
+-- the item sells for about that much or more. That is enough to say "it may fetch more at
+-- auction" for a version the data has no price for, though the dearest version's price is
+-- not (it belongs to another version). It need not be steady: the hint only says "look",
+-- and `liveCeiling` already refuses a price older than a day when no data backs it.
 -- @return number|nil copper
-local function steadyLiveFloor(item)
-  if not item.liveSteady then return nil end
+local function liveFloor(item)
   return (liveCeiling(item))
 end
 
@@ -350,7 +350,7 @@ end
 
 MakeSpace.Auction.IsTradeable = isTradeable
 MakeSpace.Auction.SellLimit = sellLimit
-MakeSpace.Auction.SteadyLiveFloor = steadyLiveFloor
+MakeSpace.Auction.LiveFloor = liveFloor
 MakeSpace.Auction.AddonShowsPrice = addonShowsPrice
 MakeSpace.Auction.BonusKey = bonusKey
 MakeSpace.Auction.SnapshotCeilingFor = snapshotCeilingFor

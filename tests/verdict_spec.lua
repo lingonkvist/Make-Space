@@ -3116,9 +3116,12 @@ describe("Auction price per version of an item", function()
   end)
 
   -- Auctionator's price is the cheapest version's, so it is a floor for every version.
-  -- A steady one far over the vendor price makes "consider auctioning" true for a
-  -- version the data has no price for, though the dearest version's price is not.
-  it("a version with no price is a yellow hint when Auctionator's steady price is far over the vendor's", function()
+  -- A fresh one far over the vendor price makes "consider auctioning" true for a
+  -- version the data has no price for, though the dearest version's price is not. It need
+  -- not be steady over several days: this is a hint, and the price is not even quoted
+  -- when the addon shows it. (A Grizzly Jerkin of Intellect, 50s today and 15s five days
+  -- ago, got no dot while a steady price was required.)
+  it("a version with no price is a yellow hint when Auctionator's fresh price is far over the vendor's", function()
     local unlisted = {}
     for k, v in pairs(gear) do unlisted[k] = v end
     unlisted.bonusKey = "12723"
@@ -3129,11 +3132,14 @@ describe("Auction price per version of an item", function()
     assert.are.equal("sell_at_vendor", rule)
     -- the price quoted is the floor, "from", never the dearest version's
     assert.are.equal("Consider auctioning (vendor 7s 25c, auction from 50s)", reason)
-    -- a lone reading is not enough to say it
+    -- a price that did not hold steady over the days says it too
     unlisted.liveSteady = false
+    assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(unlisted, state)))
+    -- a price seen two days ago is too old to say it, with nothing in the data to confirm it
+    unlisted.liveAge = 2
     assert.is_nil((MakeSpace.Verdict.Evaluate(unlisted, state)))
     -- nor is a floor that is not clearly over the vendor price
-    unlisted.liveSteady, unlisted.livePrice = true, 700
+    unlisted.liveAge, unlisted.livePrice = 0, 700
     assert.is_nil((MakeSpace.Verdict.Evaluate(unlisted, state)))
     MakeSpace.Data.AuctionVariantCeiling = nil
   end)
