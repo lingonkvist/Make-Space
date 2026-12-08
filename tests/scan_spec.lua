@@ -280,6 +280,8 @@ local function fakeClient(rows, options)
       client.linkCalls = client.linkCalls + 1
       local row = rows[i]
       if options.noLinks or not row or not row[4] then return nil end
+      -- a link that has not loaded yet: nil until the game has been asked `loadAfter` times
+      if options.loadAfter and (client.loadRequests or 0) < options.loadAfter then return nil end
       return "|cffffffff|Hitem:" .. row[1] .. "::::::::60:1491:::1:" .. row[4] .. "::::::|h[x]|h|r"
     end,
     classOf = function(id) return (options.gear and options.gear[id]) and 4 or 7 end,
@@ -287,6 +289,7 @@ local function fakeClient(rows, options)
     now = function() return client.now end,
     clock = function() client.ms = client.ms + (options.msPerCall or 0) return client.ms end,
     maxRowsPerTick = options.maxRowsPerTick,
+    request = function(itemID) client.loadRequests = (client.loadRequests or 0) + 1 end,
   }
   return client
 end
@@ -380,7 +383,9 @@ describe("Scan: running a scan", function()
     runToEnd(run, client)
     local gearRows = 0
     for _, row in ipairs(rows) do if gear[row[1]] then gearRows = gearRows + 1 end end
-    assert.are.equal(gearRows, client.linkCalls)
+    -- every gear row is asked once; the rows that had none are asked again after the retry
+    assert.is_truthy(client.linkCalls >= gearRows)
+    assert.is_truthy(client.linkCalls < #rows)
   end)
 
   it("counts a piece of gear whose link has not loaded, and keeps its price in the item's", function()
@@ -456,6 +461,99 @@ describe("Scan: running a scan", function()
       if run.state == "reading" and run.ticks >= 2 then seen = run:Progress() break end
     end
     assert.is_truthy(seen and seen > 0 and seen < 1)
+  end)
+end)
+
+describe("Scan: gear whose link has not loaded yet", function()
+  local gear = { [600] = true, [700] = true, [800] = true, [900] = true }
+
+  it("asks the game to load them and tries again, so versions are not lost", function()
+    local client = fakeClient(ROWS, { gear = gear, loadAfter = 2 })
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    run:OnReplicate()
+    runToEnd(run, client, 2000)
+    assert.are.equal("done", run.state)
+    assert.is_truthy(client.loadRequests >= 2)
+    assert.are.equal(370, run.result.Variant[600]["12751"])
+    assert.are.equal(960, run.result.Variant[600]["12800"])
+    -- the ten listings of item 800 have no link in this data, however often it is asked
+    assert.are.equal(10, run.result.stats.noLink)
+  end)
+
+  it("gives up after a few rounds and keeps those listings in the item's price only", function()
+    local client = fakeClient(ROWS, { gear = gear, noLinks = true })
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    run:OnReplicate()
+    runToEnd(run, client, 2000)
+    assert.are.equal("done", run.state)
+    assert.is_truthy(run.result.stats.noLink > 0)
+    assert.is_truthy(run.result.Ceiling[600])
+    assert.is_nil(run.result.Variant[600])
+    assert.is_truthy(client.loadRequests <= MakeSpace.Scan.MAX_LINK_ROUNDS * 4)
+  end)
+
+  it("stops asking when a round finds nothing new", function()
+    local client = fakeClient(ROWS, { gear = gear, noLinks = true })
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    run:OnReplicate()
+    runToEnd(run, client, 2000)
+    assert.are.equal(true, run.rounds <= MakeSpace.Scan.MAX_LINK_ROUNDS)
+  end)
+
+  it("does not wait for links when none are missing", function()
+    local linked = {}
+    for _, row in ipairs(ROWS) do
+      if not (gear[row[1]] and not row[4]) then linked[#linked + 1] = row end
+    end
+    local client = fakeClient(linked, { gear = gear })
+    local run = MakeSpace.Scan.NewRun(client.env)
+    run:Request()
+    run:OnReplicate()
+    runToEnd(run, client)
+    assert.are.equal(0, run.rounds)
+    assert.is_nil(client.loadRequests)
+  end)
+end)
+
+describe("Scan: which ruleset a scan belongs to", function()
+  local function rules(active)
+    return function(name) return active[name] == true end
+  end
+
+  it("reads the five rulesets from the game rules", function()
+    assert.are.equal("PvE", MakeSpace.Scan.RulesetOf(rules({})))
+    assert.are.equal("PvP", MakeSpace.Scan.RulesetOf(rules({ PvPRuleset = true })))
+    assert.are.equal("RP", MakeSpace.Scan.RulesetOf(rules({ RPRuleset = true })))
+    assert.are.equal("RPPvP", MakeSpace.Scan.RulesetOf(rules({ PvPRuleset = true, RPRuleset = true })))
+    assert.are.equal("HC", MakeSpace.Scan.RulesetOf(rules({ HardcoreRuleset = true })))
+  end)
+
+  it("says unknown when the game cannot be asked, never guesses PvE", function()
+    assert.are.equal("unknown", MakeSpace.Scan.RulesetOf(nil))
+    assert.are.equal("unknown", MakeSpace.Scan.RulesetOf(function() return nil end))
+    -- one rule the game does not know is as good as none
+    assert.are.equal("unknown", MakeSpace.Scan.RulesetOf(function(name)
+      if name == "RPRuleset" then return nil end
+      return false
+    end))
+  end)
+
+  it("reads the rules through C_GameRules, by the name of each rule", function()
+    _G.Enum = { GameRule = { PvPRuleset = 7, RPRuleset = 8, HardcoreRuleset = 9 } }
+    _G.C_GameRules = { IsGameRuleActive = function(rule) return rule == 7 end }
+    local ask = MakeSpace.Scan.GameRules()
+    assert.are.equal("PvP", MakeSpace.Scan.RulesetOf(ask))
+    _G.C_GameRules, _G.Enum = nil, nil
+    assert.is_nil(MakeSpace.Scan.GameRules())
+  end)
+
+  it("tells the market apart by region and ruleset when the realm name is empty", function()
+    assert.are.equal("eu.PvE", MakeSpace.Scan.MarketOf("eu", "PvE"))
+    assert.are.equal("us.PvP", MakeSpace.Scan.MarketOf("us", "PvP"))
+    assert.are.equal("unknown.unknown", MakeSpace.Scan.MarketOf(nil, nil))
   end)
 end)
 
@@ -591,7 +689,7 @@ describe("Scan: starting from the auction house", function()
   local function deps(rows, said, extra)
     local client = fakeClient(rows, { gear = { [600] = true, [700] = true, [800] = true, [900] = true } })
     local d = { playerFaction = "Horde", say = function(text) said[#said + 1] = text end,
-                env = client.env, db = {}, realm = "Realm One", time = 5, date = "2026-12-08" }
+                env = client.env, db = {}, market = "Realm One", time = 5, date = "2026-12-08" }
     return d, client
   end
 

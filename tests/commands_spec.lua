@@ -243,7 +243,7 @@ describe("Commands: the own scan fact", function()
     _G.UnitFactionGroup = function() return "Horde" end
     _G.GetNormalizedRealmName = function() return "RealmOne" end
     MakeSpaceAccountDB.scans = nil
-    MakeSpace.Scan.Store(MakeSpaceAccountDB, "RealmOne", "Horde",
+    MakeSpace.Scan.Store(MakeSpaceAccountDB, (MakeSpace.Scan.GameKey()), "Horde",
         { Ceiling = { [1] = 5 }, Variant = {}, AboveCap = {}, stats = { items = 1 } },
         { time = 100, date = "2026-12-08" })
     assert.is_truthy(fact().read():find("2026-12-08", 1, true))

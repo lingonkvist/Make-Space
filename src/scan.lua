@@ -11,7 +11,7 @@
 -- the rule "at least two houses must agree" has no counterpart here: ten listings
 -- in the house you are standing at are the evidence.
 --
--- Nothing here changes a verdict. A scan is only stored (account-wide, per realm and
+-- Nothing here changes a verdict. A scan is only stored (account-wide, per market and
 -- house); wiring it into the price rules is a separate step.
 --
 -- Two parts:
@@ -184,15 +184,50 @@ function MakeSpace.Scan.IsOwnHouse(house, playerFaction)
   return (house == "Alliance" or house == "Horde") and house == playerFaction
 end
 
-local function storeKey(realm, house) return tostring(realm) .. "." .. tostring(house) end
+--- Forever has no realms: a market is a region and a ruleset (GetRealmName has been
+-- empty since build 71037, so it cannot tell two markets apart).
+function MakeSpace.Scan.MarketOf(region, ruleset)
+  return (region or "unknown") .. "." .. (ruleset or "unknown")
+end
 
---- Keep a result, per realm and house, in `db` (the account-wide saved variables).
+--- The ruleset from the game rules: "PvE", "PvP", "RP", "RPPvP" or "HC", or "unknown"
+-- when the game cannot be asked. Never a guess: a wrong ruleset would file one
+-- market's prices under another's.
+-- @param isActive function|nil  name of a game rule -> true, false or nil (unknown)
+function MakeSpace.Scan.RulesetOf(isActive)
+  if type(isActive) ~= "function" then return "unknown" end
+  local pvp, rp, hardcore = isActive("PvPRuleset"), isActive("RPRuleset"), isActive("HardcoreRuleset")
+  if pvp == nil or rp == nil or hardcore == nil then return "unknown" end
+  if hardcore then return "HC" end
+  if pvp and rp then return "RPPvP" end
+  if pvp then return "PvP" end
+  if rp then return "RP" end
+  return "PvE"
+end
+
+--- The game's rules as a function for RulesetOf, or nil without C_GameRules.
+function MakeSpace.Scan.GameRules()
+  local rules, enum = C_GameRules, Enum and Enum.GameRule
+  if not (rules and rules.IsGameRuleActive and enum) then return nil end
+  return function(name)
+    local value = enum[name]
+    if value == nil then return nil end
+    local ok, active = pcall(rules.IsGameRuleActive, value)
+    if not ok then return nil end
+    return active == true
+  end
+end
+
+local function storeKey(market, house) return tostring(market) .. "." .. tostring(house) end
+
+--- Keep a result, per market (region and ruleset) and house, in `db` (the account-wide
+-- saved variables).
 -- Only the newest MAX_STORED_SCANS are kept.
 -- @param meta table  time (seconds), date ("YYYY-MM-DD")
-function MakeSpace.Scan.Store(db, realm, house, result, meta)
+function MakeSpace.Scan.Store(db, market, house, result, meta)
   db.scans = db.scans or {}
-  db.scans[storeKey(realm, house)] = {
-    realm = realm, house = house,
+  db.scans[storeKey(market, house)] = {
+    market = market, house = house,
     time = meta and meta.time, date = meta and meta.date,
     Ceiling = result.Ceiling, Variant = result.Variant, AboveCap = result.AboveCap,
     stats = result.stats,
@@ -209,16 +244,16 @@ function MakeSpace.Scan.Store(db, realm, house, result, meta)
   end
 end
 
---- The stored scan for this realm and house, or nil.
-function MakeSpace.Scan.Stored(db, realm, house)
-  return db and db.scans and db.scans[storeKey(realm, house)] or nil
+--- The stored scan for this market and house, or nil.
+function MakeSpace.Scan.Stored(db, market, house)
+  return db and db.scans and db.scans[storeKey(market, house)] or nil
 end
 
 --- The /makespace status line.
-function MakeSpace.Scan.StatusLine(db, realm, faction, nowSeconds)
-  local scan = MakeSpace.Scan.Stored(db, realm, faction)
+function MakeSpace.Scan.StatusLine(db, market, faction, nowSeconds)
+  local scan = MakeSpace.Scan.Stored(db, market, faction)
   if not scan then
-    return "no scan of your faction's auction house on this realm yet (open the auction house and type /makespace scan)"
+    return "no scan of your faction's auction house yet (open the auction house and type /makespace scan; market " .. tostring(market) .. ")"
   end
   local age = ""
   if type(nowSeconds) == "number" and type(scan.time) == "number" then
@@ -226,7 +261,7 @@ function MakeSpace.Scan.StatusLine(db, realm, faction, nowSeconds)
     age = ", " .. days .. (days == 1 and " day" or " days") .. " old"
   end
   local priced = scan.stats and scan.stats.items or 0
-  return "scanned " .. tostring(scan.date) .. age .. ", " .. priced .. " items priced"
+  return "scanned " .. tostring(scan.date) .. age .. ", " .. priced .. " items priced (" .. tostring(market) .. ")"
 end
 
 -- ---------------------------------------------------------------------------
@@ -242,6 +277,12 @@ local SETTLE_TICKS = 3
 local MAX_ROWS_PER_TICK = 2000
 local FRAME_BUDGET_MS = 8
 
+-- Gear is priced per version, and the version is in the item link, which the game only
+-- has once it has loaded the item. Rows without a link are set aside, the game is
+-- asked to load them, and they are tried again after a short wait.
+local LINK_WAIT_SECONDS = 2
+MakeSpace.Scan.MAX_LINK_ROUNDS = 4
+
 local NO_ANSWER = "The game did not answer. It allows one full scan every 15 minutes, shared"
     .. " with other addons, so wait a little and try again."
 
@@ -250,9 +291,11 @@ local NO_ANSWER = "The game did not answer. It allows one full scan every 15 min
 --   link(i), classOf(itemID), stackable(itemID), now() seconds, clock() ms,
 --   maxRowsPerTick (optional)
 function MakeSpace.Scan.NewRun(env)
-  local run = { state = "idle", message = nil, ticks = 0 }
+  local run = { state = "idle", message = nil, ticks = 0, rounds = 0 }
   local classes = {}
   local acc, index, lastCount, stable, startedAt
+  -- Gear rows whose link was not there: index, item, count, buyout, four numbers each.
+  local pending, nextPending, linkPhase, linkStartedAt, pendingIndex, resolved
 
   local function fail(message)
     run.state, run.message = "failed", message
@@ -260,10 +303,11 @@ function MakeSpace.Scan.NewRun(env)
 
   --- Ask the game for the whole list. False (and a reason) when a scan is running.
   function run:Request()
-    if run.state == "waiting" or run.state == "settling" or run.state == "reading" then
+    if run.state == "waiting" or run.state == "settling" or run.state == "reading" or run.state == "linking" then
       return false, "a scan is already running"
     end
-    run.state, run.message, run.result, run.total, run.ticks = "waiting", nil, nil, nil, 0
+    run.state, run.message, run.result, run.total, run.ticks, run.rounds = "waiting", nil, nil, nil, 0, 0
+    pending = {}
     startedAt = env.now()
     local ok = pcall(env.replicate)
     if not ok then fail("The auction house would not start a scan.") return false, run.message end
@@ -281,6 +325,13 @@ function MakeSpace.Scan.NewRun(env)
   local function startReading(total)
     run.state, run.total, index = "reading", total, 1
     acc = MakeSpace.Scan.NewAccumulator({ maxCopper = MAX_COPPER, isStackable = env.stackable })
+    pending = {}
+  end
+
+  local function finish()
+    run.result = acc:Finish()
+    run.state = "done"
+    run.message = run.result.stats.items .. " items priced from " .. run.result.stats.listings .. " listings"
   end
 
   local function classOf(itemID)
@@ -292,24 +343,96 @@ function MakeSpace.Scan.NewRun(env)
     return class
   end
 
-  local function readRows()
+  -- Up to the frame's limits, call `step(position)` for position = from .. last.
+  -- @return number the next position
+  local function chunk(from, last, step)
     local limit = env.maxRowsPerTick or MAX_ROWS_PER_TICK
     local started = env.clock()
-    local done = 0
-    while index <= run.total and done < limit and (done == 0 or env.clock() - started < FRAME_BUDGET_MS) do
-      local itemID, count, buyout = env.row(index)
-      local key
-      if itemID and buyout and buyout > 0 and GEAR_CLASSES[classOf(itemID)] then
-        key = MakeSpace.Auction.BonusKey(env.link(index))
-        if not key then acc.stats.noLink = acc.stats.noLink + 1 end
+    local done, position = 0, from
+    while position <= last and done < limit and (done == 0 or env.clock() - started < FRAME_BUDGET_MS) do
+      step(position)
+      position, done = position + 1, done + 1
+    end
+    return position
+  end
+
+  local function readRow(i)
+    local itemID, count, buyout = env.row(i)
+    if itemID and buyout and buyout > 0 and GEAR_CLASSES[classOf(itemID)] then
+      local key = MakeSpace.Auction.BonusKey(env.link(i))
+      if not key then
+        local n = #pending
+        pending[n + 1], pending[n + 2], pending[n + 3], pending[n + 4] = i, itemID, count, buyout
+        return
       end
       acc:Add(itemID, count, buyout, key)
-      index, done = index + 1, done + 1
+      return
     end
-    if index > run.total then
-      run.result = acc:Finish()
-      run.state = "done"
-      run.message = run.result.stats.items .. " items priced from " .. run.result.stats.listings .. " listings"
+    acc:Add(itemID, count, buyout, nil)
+  end
+
+  local function readRows()
+    index = chunk(index, run.total, readRow)
+    if index <= run.total then return end
+    if #pending == 0 then finish() return end
+    run.state, linkPhase = "linking", "request"
+  end
+
+  -- Ask the game to load every item that is missing a link, once per round.
+  local function requestLinks()
+    if env.request then
+      local seen = {}
+      for j = 1, #pending, 4 do
+        local itemID = pending[j + 1]
+        if not seen[itemID] then
+          seen[itemID] = true
+          pcall(env.request, itemID)
+        end
+      end
+    end
+    linkStartedAt, linkPhase = env.now(), "wait"
+  end
+
+  local function endLinkRound()
+    run.rounds = run.rounds + 1
+    local left = #nextPending / 4
+    pending = nextPending
+    if left == 0 then finish() return end
+    if resolved == 0 or run.rounds >= MakeSpace.Scan.MAX_LINK_ROUNDS then
+      -- Give up: these still count towards the item's price, but not towards any version.
+      for j = 1, #pending, 4 do
+        acc:Add(pending[j + 1], pending[j + 2], pending[j + 3], nil)
+        acc.stats.noLink = acc.stats.noLink + 1
+      end
+      pending = {}
+      finish()
+      return
+    end
+    linkPhase = "request"
+  end
+
+  local function retryRows()
+    if linkPhase == "request" then
+      requestLinks()
+    elseif linkPhase == "wait" then
+      if env.now() - linkStartedAt >= LINK_WAIT_SECONDS then
+        linkPhase, pendingIndex, resolved, nextPending = "process", 1, 0, {}
+      end
+    else
+      local count = #pending / 4
+      pendingIndex = chunk(pendingIndex, count, function(entry)
+        local j = (entry - 1) * 4
+        local key = MakeSpace.Auction.BonusKey(env.link(pending[j + 1]))
+        if key then
+          acc:Add(pending[j + 2], pending[j + 3], pending[j + 4], key)
+          resolved = resolved + 1
+        else
+          local n = #nextPending
+          nextPending[n + 1], nextPending[n + 2], nextPending[n + 3], nextPending[n + 4] =
+              pending[j + 1], pending[j + 2], pending[j + 3], pending[j + 4]
+        end
+      end)
+      if pendingIndex > count then endLinkRound() end
     end
   end
 
@@ -330,12 +453,16 @@ function MakeSpace.Scan.NewRun(env)
     elseif run.state == "reading" then
       run.ticks = run.ticks + 1
       readRows()
+    elseif run.state == "linking" then
+      run.ticks = run.ticks + 1
+      retryRows()
     end
   end
 
   --- 0 to 1 while reading.
   function run:Progress()
     if run.state == "done" then return 1 end
+    if run.state == "linking" then return 0.95 end
     if run.state ~= "reading" or not run.total or run.total == 0 then return 0 end
     return (index - 1) / run.total
   end
@@ -368,6 +495,9 @@ function MakeSpace.Scan.GameEnv()
     local size = C_Item and C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(itemID)
     return type(size) == "number" and size > 1
   end
+  function env.request(itemID)
+    if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemID) end
+  end
   function env.now() return GetTime() end
   function env.clock() return debugprofilestop() end
   return env
@@ -391,7 +521,7 @@ end
 function MakeSpace.Scan.HouseClosed()
   session.ahOpen = false
   local run = session.run
-  if run and (run.state == "waiting" or run.state == "settling" or run.state == "reading") then
+  if run and (run.state == "waiting" or run.state == "settling" or run.state == "reading" or run.state == "linking") then
     run.state = "failed"
     run.message = "The auction house was closed before the scan finished."
   end
@@ -413,7 +543,7 @@ function MakeSpace.Scan.CannotStartBecause(playerFaction)
     return "This is the " .. session.house .. " auction house, not your faction's."
   end
   local run = session.run
-  if run and (run.state == "waiting" or run.state == "settling" or run.state == "reading") then
+  if run and (run.state == "waiting" or run.state == "settling" or run.state == "reading" or run.state == "linking") then
     return "A scan is already running."
   end
   return nil
@@ -434,14 +564,14 @@ function MakeSpace.Scan.Begin(deps)
 end
 
 --- Every frame: advance a running scan, and keep or report the result once.
--- @param deps table  db, realm, playerFaction, say(text), time (seconds), date ("YYYY-MM-DD")
+-- @param deps table  db, market, playerFaction, say(text), time (seconds), date ("YYYY-MM-DD")
 function MakeSpace.Scan.Tick(deps)
   local run = session.run
   if not run or session.handled then return end
   run:Tick()
   if run.state == "done" then
     session.handled = true
-    MakeSpace.Scan.Store(deps.db, deps.realm, deps.playerFaction, run.result,
+    MakeSpace.Scan.Store(deps.db, deps.market, deps.playerFaction, run.result,
         { time = deps.time, date = deps.date })
     deps.say("Scan done: " .. run.message .. ".")
   elseif run.state == "failed" then
@@ -470,16 +600,18 @@ local function read(call, ...)
 end
 
 local function gameKey()
-  local realm = (GetNormalizedRealmName and read(GetNormalizedRealmName))
-      or (GetRealmName and read(GetRealmName)) or "unknown realm"
-  return realm, UnitFactionGroup and read(UnitFactionGroup, "player")
+  local region = MakeSpace.Market and MakeSpace.Market.RegionOf(
+      GetNormalizedRealmName and read(GetNormalizedRealmName),
+      GetCurrentRegion and read(GetCurrentRegion))
+  local market = MakeSpace.Scan.MarketOf(region, MakeSpace.Scan.RulesetOf(MakeSpace.Scan.GameRules()))
+  return market, UnitFactionGroup and read(UnitFactionGroup, "player")
 end
 
 local function gameDeps()
-  local realm, faction = gameKey()
+  local market, faction = gameKey()
   return {
     db = MakeSpaceAccountDB or {},
-    realm = realm,
+    market = market,
     playerFaction = faction,
     say = function(text) print("|cff54de7d[Make Space]|r " .. text) end,
     time = time(),
@@ -487,7 +619,7 @@ local function gameDeps()
   }
 end
 
---- The realm and faction a stored scan is filed under for this player.
+--- The market and faction a stored scan is filed under for this player.
 function MakeSpace.Scan.GameKey() return gameKey() end
 
 local scanFrame
