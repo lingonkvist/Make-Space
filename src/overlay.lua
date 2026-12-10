@@ -244,7 +244,14 @@ end
 --- Tell the overlay a vendor window opened or closed, and repaint.
 function MakeSpace.Overlay.SetVendorOpen(open)
   vendorOpen = open and true or false
+  -- A bag addon that draws its own buttons (Baganator) repaints one only when it
+  -- refreshes it, so closing the vendor cannot rely on UpdateAll reaching every
+  -- pulsing dot: stop them here, and ask those addons to redraw.
+  if not vendorOpen then
+    for dot in pairs(pulsing) do setPulse(dot, false) end
+  end
   MakeSpace.Overlay.UpdateAll()
+  MakeSpace.Overlay.RefreshBagAddons()
 end
 
 -- Dots we made on other addons' item buttons, kept off the buttons themselves:

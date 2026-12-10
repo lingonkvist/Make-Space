@@ -211,6 +211,16 @@ describe("tooltip basic output", function()
     assert.are.equal("Shamans can't wear mail until level 40", tt.lines[2].text)
   end)
 
+  it("shows the line that says which potion is best, with no dot", function()
+    MakeSpace.Data.ReagentProfessions = {}
+    MakeSpace.Scanner = {
+      GetResult = function() return { infoNote = "Best: Superior Healing Potion (level 35)" } end,
+    }
+    local tt = makeTooltip("|cff...|Hitem:127:...|h[Greater Healing Potion]|h|r", "ContainerFrame1", 0, 5)
+    MakeSpace.Tooltip.OnTooltipSetItem(tt)
+    assert.are.equal("Best: Superior Healing Potion (level 35)", tt.lines[1].text)
+  end)
+
   it("shows a price with white numbers and coloured coin letters", function()
     MakeSpace.Data.ReagentProfessions = {}
     MakeSpace.Scanner = {

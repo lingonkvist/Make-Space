@@ -2227,6 +2227,23 @@ describe("Outleveled reagents", function()
     assert.is_truthy(note)
   end)
 
+  it("judges worth next to nothing on everything you carry of it, not on this stack", function()
+    local saved = MakeSpace.Data.AuctionPriceCeiling
+    -- A price at which two copies are under the line, and a pile of them far over it.
+    local line = MakeSpace.Verdict.WorthLittleLine(state({ Tailoring = 250 }))
+    MakeSpace.Data.AuctionPriceCeiling = { [2589] = 3 }
+    local function judge(held)
+      local stack = { id = 2589, classID = 7, subClassID = 5, quality = 1, sellPrice = 1, count = 2, maxStack = 20,
+                      heldCount = held }
+      return (MakeSpace.Verdict.Evaluate(stack, state({ Tailoring = 250 })))
+    end
+    local alone, withOthers, sameAsStack = judge(nil), judge(line), judge(2)
+    MakeSpace.Data.AuctionPriceCeiling = saved
+    assert.are.equal("green", alone)
+    assert.are.equal("green", sameAsStack)
+    assert.are.equal("yellow", withOthers)
+  end)
+
   it("marks that green as worth little, so the tooltip says delete, not vendor", function()
     local saved = MakeSpace.Data.AuctionPriceCeiling
     MakeSpace.Data.AuctionPriceCeiling = { [2589] = 3 }
@@ -2847,8 +2864,9 @@ describe("Safe to vendor: the auction price is close to the vendor price", funct
   end)
 
   it("low prices get a flat margin for the trip", function()
-    -- 90c vendor: the limit is about 2s 16c, however low the share of the vendor price
-    setPrices({ [41001] = 200 })
+    -- 90c vendor: the limit is about 1s 83c (a scanned price is read 30% higher),
+    -- however low the share of the vendor price
+    setPrices({ [41001] = 170 })
     local verdict = MakeSpace.Verdict.Evaluate(greenBoe({ sellPrice = 90 }), state)
     MakeSpace.Data.AuctionPriceCeiling[41001] = 300
     local above = MakeSpace.Verdict.Evaluate(greenBoe({ sellPrice = 90 }), state)
@@ -3097,15 +3115,16 @@ describe("Auction price per version of an item", function()
     assert.is_nil(MakeSpace.Auction.BonusKey(nil))
   end)
 
-  local gear = { id = 777010, classID = 4, quality = 2, sellPrice = 725, itemLevel = 10, bonusKey = "12744",
+  local gear = { id = 777010, classID = 4, quality = 2, sellPrice = 725, itemLevel = 10, bonusKey = "12744", versionKey = "12744",
                  equippedInSlots = { { quality = 2, itemLevel = 12 } } }
   local state = { level = 30, class = "Warrior" }
 
-  it("uses the version's own price, so a cheap version is sellable under a pricey item", function()
+  it("a green goes by its own version, so a dear version elsewhere does not block it", function()
     MakeSpace.Data.AuctionPriceCeiling = { [777010] = 8700 }
-    MakeSpace.Data.AuctionVariantCeiling = { [777010] = { ["12744"] = 800, ["12722"] = 27000 } }
-    local verdict = MakeSpace.Verdict.Evaluate(gear, state)
-    assert.are.equal("green", verdict)
+    MakeSpace.Data.AuctionVariantCeiling = { [777010] = { ["12744"] = 700, ["12722"] = 8700 } }
+    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(gear, state)))
+    local text = table.concat(MakeSpace.Verdict.SellAtVendorFacts(gear), "\n")
+    assert.is_truthy(text:find("this version, 12744", 1, true))
     MakeSpace.Data.AuctionPriceCeiling = nil
     MakeSpace.Data.AuctionVariantCeiling = nil
   end)
@@ -3115,7 +3134,7 @@ describe("Auction price per version of an item", function()
     MakeSpace.Data.AuctionVariantCeiling = { [777010] = { ["12722"] = 27000 } }
     local pricey = {}
     for k, v in pairs(gear) do pricey[k] = v end
-    pricey.bonusKey = "12722"
+    pricey.bonusKey, pricey.versionKey = "12722", "12722"
     assert.are.equal("yellow", (MakeSpace.Verdict.Evaluate(pricey, state)))
     MakeSpace.Data.AuctionPriceCeiling = nil
     MakeSpace.Data.AuctionVariantCeiling = nil
@@ -3126,7 +3145,7 @@ describe("Auction price per version of an item", function()
     MakeSpace.Data.AuctionVariantCeiling = { [777010] = { ["12744"] = 800 } }
     local rare = {}
     for k, v in pairs(gear) do rare[k] = v end
-    rare.bonusKey = "12723"
+    rare.bonusKey, rare.versionKey = "12723", "12723"
     assert.is_nil((MakeSpace.Verdict.Evaluate(rare, state)))
     assert.are.equal("green", (MakeSpace.Verdict.Evaluate(gear, state)))
     local text = table.concat(MakeSpace.Verdict.SellAtVendorFacts(rare), "\n")
@@ -3138,7 +3157,7 @@ describe("Auction price per version of an item", function()
   it("a version with no price follows the dearest listed version when several are listed", function()
     local unlisted = {}
     for k, v in pairs(gear) do unlisted[k] = v end
-    unlisted.bonusKey = "12723"
+    unlisted.bonusKey, unlisted.versionKey = "12723", "12723"
     MakeSpace.Data.AuctionVariantCeiling = { [777010] = { ["12744"] = 800, ["12745"] = 700, ["12746"] = 900 } }
     local verdict, reason = MakeSpace.Verdict.Evaluate(unlisted, state)
     assert.are.equal("green", verdict)
@@ -3153,7 +3172,7 @@ describe("Auction price per version of an item", function()
     MakeSpace.Data.AuctionVariantCeiling = nil
   end)
 
-  -- Auctionator's price is the cheapest version's, so it is a floor for every version. A
+  -- Auctionator's price may be another version's, so it is a floor for every version. A
   -- fresh one far over the vendor price makes "consider auctioning" true for a version the
   -- scan has no price for, though another version's price is not. It need not be steady
   -- over several days: this is a hint. (A Grizzly Jerkin of Intellect, 50s today and 15s
@@ -3161,7 +3180,7 @@ describe("Auction price per version of an item", function()
   it("a version with no price is a yellow hint when Auctionator's fresh price is far over the vendor's", function()
     local unlisted = {}
     for k, v in pairs(gear) do unlisted[k] = v end
-    unlisted.bonusKey = "12723"
+    unlisted.bonusKey, unlisted.versionKey = "12723", "12723"
     unlisted.livePrice, unlisted.liveAge, unlisted.liveSteady = 5000, 0, true
     MakeSpace.Data.AuctionVariantCeiling = { [777010] = { ["12744"] = 8000, ["12745"] = 9000, ["12746"] = 9000 } }
     local verdict, reason, _, _, rule = MakeSpace.Verdict.Evaluate(unlisted, state)
@@ -3181,7 +3200,7 @@ describe("Auction price per version of an item", function()
   it("the same hint when the scan lists fewer than three versions, or none, of the item", function()
     local unlisted = {}
     for k, v in pairs(gear) do unlisted[k] = v end
-    unlisted.bonusKey = "12723"
+    unlisted.bonusKey, unlisted.versionKey = "12723", "12723"
     unlisted.livePrice, unlisted.liveAge, unlisted.liveSteady = 5000, 0, false
     for _, listed in ipairs({ { ["12744"] = 800 }, {} }) do
       MakeSpace.Data.AuctionVariantCeiling = { [777010] = listed }
@@ -3202,7 +3221,7 @@ describe("Auction price per version of an item", function()
   it("a floor is rounded down, never up", function()
     local unlisted = {}
     for k, v in pairs(gear) do unlisted[k] = v end
-    unlisted.bonusKey = "12723"
+    unlisted.bonusKey, unlisted.versionKey = "12723", "12723"
     unlisted.livePrice, unlisted.liveAge, unlisted.liveSteady = 5290, 0, true
     MakeSpace.Data.AuctionVariantCeiling = { [777010] = { ["12744"] = 8000, ["12745"] = 9000, ["12746"] = 9000 } }
     local _, reason = MakeSpace.Verdict.Evaluate(unlisted, state)
@@ -3224,7 +3243,7 @@ describe("Auction price per version of an item", function()
     MakeSpace.Data.AuctionVariantCeiling = {}
     local plain = {}
     for k, v in pairs(gear) do plain[k] = v end
-    plain.bonusKey = nil
+    plain.bonusKey, plain.versionKey = nil, nil
     assert.are.equal("green", (MakeSpace.Verdict.Evaluate(plain, state)))
     MakeSpace.Data.AuctionPriceCeiling = nil
     MakeSpace.Data.AuctionVariantCeiling = nil
@@ -3315,7 +3334,7 @@ describe("Tradable items the auction house may value more than a vendor", functi
   end)
 
   it("a stackable that auctions for about the vendor price is still green", function()
-    MakeSpace.Data.AuctionPriceCeiling = { [16645] = 40 }
+    MakeSpace.Data.AuctionPriceCeiling = { [16645] = 35 }
     assert.are.equal("green", (MakeSpace.Verdict.Evaluate(manual({ sellPrice = 30, maxStack = 20 }), state)))
     -- 70c is 40c more apiece, 8s over a stack: worth listing
     MakeSpace.Data.AuctionPriceCeiling = { [16645] = 70 }
@@ -3416,8 +3435,8 @@ describe("Tradable items the auction house may value more than a vendor", functi
   it("a version the data does not know is silenced", function()
     MakeSpace.Data.AuctionPriceCeiling = {}
     MakeSpace.Data.AuctionVariantCeiling = { [16645] = { ["1111"] = 10 } }
-    assert.is_nil((MakeSpace.Verdict.Evaluate(manual({ bonusKey = "2222" }), state)))
-    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(manual({ bonusKey = "1111" }), state)))
+    assert.is_nil((MakeSpace.Verdict.Evaluate(manual({ versionKey = "2222" }), state)))
+    assert.are.equal("green", (MakeSpace.Verdict.Evaluate(manual({ versionKey = "1111" }), state)))
   end)
 
   it("an unused trade good worth more at auction than at a vendor is not green", function()
@@ -4766,7 +4785,8 @@ describe("A reagent for a skill far ahead that costs next to nothing to buy agai
   it("stays yellow just above the line and turns green just under it", function()
     withChains(function()
       -- Level 40: the line is half the gray bar, 502c, and the ceiling is padded up.
-      MakeSpace.Data.AuctionPriceCeiling = { [8101] = 1 }
+      -- (A price under half of the vendor's would be a bait listing and judge nothing.)
+      MakeSpace.Data.AuctionPriceCeiling = { [8101] = 38 }
       local line = MakeSpace.Verdict.WorthLittleLine(state)
       assert.are.equal(502, line)
       assert.are.equal("green", (MakeSpace.Verdict.Evaluate(stack({ sellPrice = 50, count = 10 }), state)))
@@ -5025,16 +5045,16 @@ describe("Naming the best potion or bandage", function()
   end)
 
   it("names the best healing potion you can use, with its level", function()
-    -- Superior (35) at 48: the Major (45) is usable
-    local verdict, heading = evaluate(potion(3928, 35), at(48))
+    -- Greater (21) at 48: the Superior (35) and the Major (45) are usable, so it is third best
+    local verdict, heading = evaluate(potion(1710, 21), at(48))
     assert.are.equal("yellow", verdict)
     assert.are.equal("Outleveled potion", heading.title)
     assert.are.equal("Best for you: Major Healing Potion (level 45)", heading.detail)
   end)
 
   it("names a lower tier while the top one is out of reach", function()
-    -- Lesser Healing Potion (3) at 20: the Healing Potion (12) is the best you can use
-    local _, heading = evaluate(potion(858, 3), at(20))
+    -- Minor Healing Potion (1) at 20: the Healing Potion (12) is the best you can use
+    local _, heading = evaluate(potion(118, 1), at(20))
     assert.are.equal("Best for you: Healing Potion (level 12)", heading.detail)
   end)
 
@@ -5042,10 +5062,29 @@ describe("Naming the best potion or bandage", function()
     assert.is_nil((evaluate(potion(13446, 45), at(70))))
     -- Greater Healing Potion (21) at 34: the Superior needs 35, so this is the best you have
     assert.is_nil((evaluate(potion(1710, 21), at(34))))
-    -- and speaks again the level the next tier opens
-    local verdict, heading = evaluate(potion(1710, 21), at(35))
+    -- and the one below the best is silent too, until a third tier opens
+    assert.is_nil((evaluate(potion(1710, 21), at(35))))
+    assert.is_nil((evaluate(potion(1710, 21), at(44))))
+    local verdict, heading = evaluate(potion(1710, 21), at(45))
     assert.are.equal("yellow", verdict)
-    assert.are.equal("Best: Superior Healing Potion (level 35)", heading.detail)
+    assert.are.equal("Best for you: Major Healing Potion (level 45)", heading.detail)
+  end)
+
+  it("says which potion is best on the one below it, with no dot", function()
+    local result = MakeSpace.Verdict.Judge(potion(1710, 21), at(36))
+    assert.is_nil(result.verdict)
+    assert.are.equal("Best: Superior Healing Potion (level 35)", result.infoNote)
+    -- the best one has nothing to say, and a third-best has a dot instead
+    assert.is_nil(MakeSpace.Verdict.Judge(potion(3928, 35), at(36)).infoNote)
+    local third = MakeSpace.Verdict.Judge(potion(929, 12), at(36))
+    assert.are.equal("yellow", third.verdict)
+    assert.is_nil(third.infoNote)
+  end)
+
+  it("keeps the line off a potion that is not outleveled yet", function()
+    -- Healing Potion (12) at 21 is second best, but the cut-off is level 11
+    local result = MakeSpace.Verdict.Judge(potion(929, 12), at(21))
+    assert.is_nil(result.infoNote)
   end)
 
   it("is silent for the best mana potion you can use", function()

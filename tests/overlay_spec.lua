@@ -213,6 +213,25 @@ describe("Ellesmere Bags adapter", function()
     _G.EllesmereUI = nil
   end)
 
+  it("stops every pulse when the vendor closes, even for a dot the bag addon never repaints", function()
+    local driver = installDriver()
+    local button = makeButton(0, 5)
+    installEllesmere({ button })
+    installScanner({ ["0:5"] = { verdict = "green", sellable = true } })
+    MakeSpace.Overlay.SetVendorOpen(true)
+    driver.script(nil, 0.6)
+    assert.is_truthy(button.dots[1].size[1] > 18)
+
+    -- Bought back from the vendor: the button is not among those painted any more,
+    -- as with a bag addon that only repaints a button when it refreshes it.
+    installEllesmere({})
+    MakeSpace.Overlay.SetVendorOpen(false)
+    assert.are.equal(16, button.dots[1].size[1])
+    assert.is_nil(driver.script)
+    _G.CreateFrame = nil
+    _G.EllesmereUI = nil
+  end)
+
   it("hides the dot of a slot that was emptied, and stops its pulse, when the bag addon never redraws it", function()
     local driver = installDriver()
     local button = makeButton(0, 4)

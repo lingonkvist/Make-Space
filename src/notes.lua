@@ -223,6 +223,11 @@ local NOTES = {
 }
 
 
+--- "Best for you: Superior Healing Potion (level 35)", cut to a tooltip line.
+function MakeSpace.Notes.BestForYou(better)
+  return bestForYou(better, MakeSpace.Notes.LINE_MAX)
+end
+
 --- Look up a note: returns the full reason and a heading { title, detail }.
 -- @param key string  a key of NOTES
 function MakeSpace.Notes.Get(key, ...)

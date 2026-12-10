@@ -109,6 +109,42 @@ describe("Scanner: where the prices of the bags come from", function()
   end)
 end)
 
+describe("Scanner: the auction house's key for a bag item", function()
+  local function stub(api, location)
+    _G.C_AuctionHouse, _G.ItemLocation = api, location
+  end
+  local locationFor = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+
+  it("is the item level and suffix the game gives that very item, the same key a scan row carries", function()
+    setUp({}, {})
+    stub({ GetItemKeyFromItem = function(where)
+      assert.are.equal(2, where.bag)
+      assert.are.equal(5, where.slot)
+      return { itemID = 9811, itemLevel = 25, itemSuffix = -26 }
+    end }, locationFor)
+    assert.are.equal(MakeSpace.Auction.VersionKey(25, -26), MakeSpace.Scanner.VersionKeyOf(2, 5))
+    stub(nil, nil)
+  end)
+
+  it("is nothing, never an error, when the game cannot say", function()
+    setUp({}, {})
+    stub({ GetItemKeyFromItem = function() error("not at the auction house") end }, locationFor)
+    assert.is_nil(MakeSpace.Scanner.VersionKeyOf(0, 1))
+    stub({ GetItemKeyFromItem = function() return nil end }, locationFor)
+    assert.is_nil(MakeSpace.Scanner.VersionKeyOf(0, 1))
+    stub(nil, nil)
+  end)
+
+  it("stops asking once the game has no such call", function()
+    setUp({}, {})
+    stub({}, locationFor)
+    assert.is_nil(MakeSpace.Scanner.VersionKeyOf(0, 1))
+    stub({ GetItemKeyFromItem = function() return { itemLevel = 1, itemSuffix = 0 } end }, locationFor)
+    assert.is_nil(MakeSpace.Scanner.VersionKeyOf(0, 1)) -- remembered until the scanner is loaded again
+    stub(nil, nil)
+  end)
+end)
+
 describe("Scanner: openable items", function()
   it("gives a clam that opens for loot a yellow, never a green", function()
     setUp({ [0] = { { id = 200, opens = true }, { id = 200, opens = false } } }, {})
@@ -1400,16 +1436,6 @@ describe("Scanner: the best bandage you can make", function()
     assert.are.equal(silkID, MakeSpace.Scanner.BestBandageID())
   end)
 
-  it("says when it changes, once", function()
-    local heavyRecipe = recipeOf("Heavy Wool Bandage")
-    known = {}
-    MakeSpace.Scanner.BestBandageChanged()
-    assert.is_false(MakeSpace.Scanner.BestBandageChanged())
-    known[heavyRecipe] = true
-    assert.is_true(MakeSpace.Scanner.BestBandageChanged())
-    assert.is_false(MakeSpace.Scanner.BestBandageChanged())
-  end)
-
   it("is nobody's suggestion when the game cannot say", function()
     _G.IsPlayerSpell = nil
     _G.IsSpellKnown = nil
@@ -1622,5 +1648,99 @@ describe("Scanner: how long a scan takes", function()
     _G.debugprofilestop = nil
     MakeSpace.Scanner.ScanAll()
     assert.is_nil(MakeSpace.Scanner.LastScanMilliseconds())
+  end)
+end)
+
+describe("Scanner: one dot for a crafting material in several stacks", function()
+  local function dotsFor(layout, atVendor)
+    setUp({ [0] = layout }, { [0] = 0 })
+    _G.GetNumSkillLines = function() return 2 end
+    _G.GetSkillLineInfo = function(i)
+      if i == 1 then return "Professions", true, true end
+      return "Cooking", false, nil, 300
+    end
+    MakeSpace.Data.ReagentChains = {}
+    MakeSpace.Data.ReagentProfessions = { [100] = { { "Cooking", 5, 1, 100 } } }
+    MakeSpace.Scanner.SetVendorOpen(atVendor or false)
+    MakeSpace.Scanner.ScanAll()
+    MakeSpace.Scanner.SetVendorOpen(false)
+    local dots = {}
+    for slot = 1, #layout do
+      local result = MakeSpace.Scanner.GetResult(0, slot)
+      dots[slot] = result and result.verdict or false
+    end
+    return dots
+  end
+
+  it("keeps the dot on the smallest stack only", function()
+    local dots = dotsFor({ { id = 100, count = 20 }, { id = 100, count = 20 }, { id = 100, count = 2 } })
+    assert.is_false(dots[1])
+    assert.is_false(dots[2])
+    assert.is_truthy(dots[3])
+  end)
+
+  it("keeps the first of equally small stacks, and lights the next when it is gone", function()
+    local equal = dotsFor({ { id = 100, count = 20 }, { id = 100, count = 20 } })
+    assert.is_truthy(equal[1])
+    assert.is_false(equal[2])
+    local after = dotsFor({ { id = 100, count = 20 } })
+    assert.is_truthy(after[1])
+  end)
+
+  it("leaves a single stack alone", function()
+    local dots = dotsFor({ { id = 100, count = 5 } })
+    assert.is_truthy(dots[1])
+  end)
+
+  it("keeps every dot at a vendor, where selling them all is the point", function()
+    local dots = dotsFor({ { id = 100, count = 20 }, { id = 100, count = 2 } }, true)
+    assert.is_truthy(dots[1])
+    assert.is_truthy(dots[2])
+  end)
+
+  it("still tells a silenced stack's verdict in its tooltip", function()
+    dotsFor({ { id = 100, count = 20 }, { id = 100, count = 2 } })
+    assert.is_nil(MakeSpace.Scanner.GetResult(0, 1).verdict)
+    local told = MakeSpace.Scanner.GetTooltipResult(0, 1)
+    assert.are.equal(MakeSpace.Scanner.GetResult(0, 2).verdict, told.verdict)
+    assert.is_truthy(told.reason)
+  end)
+
+  it("counts the silenced stacks among the dots of the bags", function()
+    dotsFor({ { id = 100, count = 20 }, { id = 100, count = 20 }, { id = 100, count = 2 } })
+    local summary = MakeSpace.Scanner.Summary()
+    local dotted = MakeSpace.Scanner.GetResult(0, 3).verdict
+    assert.are.equal(3, summary[dotted])
+  end)
+
+  it("never silences a stack you marked or kept", function()
+    local real = MakeSpace.Overrides.IsMarkedGreen
+    MakeSpace.Overrides.IsMarkedGreen = function(id) return id == 100 end
+    local dots = dotsFor({ { id = 100, count = 20 }, { id = 100, count = 2 } })
+    MakeSpace.Overrides.IsMarkedGreen = real
+    assert.is_truthy(dots[1])
+    assert.is_truthy(dots[2])
+  end)
+
+  it("tells a marked stack's default verdict from everything carried, like the dots", function()
+    local realGet = MakeSpace.Overrides.Get
+    MakeSpace.Overrides.Get = function(id) return id == 100 and "green" or nil end
+    local dots = dotsFor({ { id = 100, count = 20 }, { id = 100, count = 20 }, { id = 100, count = 2 } })
+    C_Container.GetContainerItemID = function(bag, slot) local cell = bags[bag] and bags[bag][slot] return cell and cell.id end
+    local dotted = MakeSpace.Scanner.GetResult(0, 3).verdict
+    local first = MakeSpace.Scanner.DefaultVerdict(0, 1)
+    local last = MakeSpace.Scanner.DefaultVerdict(0, 3)
+    MakeSpace.Overrides.Get = realGet
+    assert.is_truthy(dots[3])
+    assert.are.equal(dotted, first)
+    assert.are.equal(dotted, last)
+  end)
+
+  it("does not thin stacks of other things", function()
+    setUp({ [0] = { { id = 1100, count = 5 }, { id = 1100, count = 2 } } }, { [0] = 0 })
+    local before = {}
+    MakeSpace.Scanner.ScanAll()
+    for slot = 1, 2 do before[slot] = MakeSpace.Scanner.GetResult(0, slot) end
+    assert.are.equal(before[1] and before[1].verdict, before[2] and before[2].verdict)
   end)
 end)

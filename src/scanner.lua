@@ -164,20 +164,9 @@ local function findBestBandage()
   end
   return nil
 end
-local lastBestBandage
-
 --- The strongest bandage you can make now, as an item ID (nil when none).
 function MakeSpace.Scanner.BestBandageID()
   return findBestBandage()
-end
-
---- Whether the best bandage you can make is not the one last seen, so a learned
--- recipe refreshes the hints. Called when your spells change.
-function MakeSpace.Scanner.BestBandageChanged()
-  local now = findBestBandage()
-  local changed = now ~= lastBestBandage
-  lastBestBandage = now
-  return changed
 end
 
 --- A setting's value, or nil when the settings module is not loaded (then the
@@ -239,7 +228,6 @@ local function getPlayerState()
   MakeSpace.Scanner.professionSkillLines = professionsKnown and skillLines or nil
 
   local bestBandageID = findBestBandage()
-  lastBestBandage = bestBandageID
 
   return {
     class = class,
@@ -639,6 +627,19 @@ local function findInBags(itemID)
   end
 end
 
+--- Every bag slot holding this item, in bag order.
+-- @return table list of { bag, slot }
+local function findAllInBags(itemID)
+  local found = {}
+  for bag = 0, MakeSpace.Bags.LastScanned() do
+    for slot = 1, C_Container.GetContainerNumSlots(bag) do
+      local info = C_Container.GetContainerItemInfo(bag, slot)
+      if info and info.itemID == itemID then found[#found + 1] = { bag = bag, slot = slot } end
+    end
+  end
+  return found
+end
+
 --- The tooltip lines of an item in your bags, as the skill reader sees them, for
 -- /makespace why when a recipe's required skill was not found.
 -- @return table|nil list of strings
@@ -834,6 +835,46 @@ local function addGearNumbers(item, bag, slot)
   end
 end
 
+-- Items the game's item key could not be read for are not asked again every scan.
+local versionKeyFailed = false
+
+--- The key the auction house files this exact item under (item level and suffix), the same
+-- one the rows of Make Space's scan carry.
+-- @return string|nil nil when the game cannot say (the item then counts as an unknown version)
+local function versionKeyOf(bag, slot)
+  if versionKeyFailed then return nil end
+  local api = C_AuctionHouse
+  if not (api and api.GetItemKeyFromItem and ItemLocation and ItemLocation.CreateFromBagAndSlot) then
+    versionKeyFailed = true
+    return nil
+  end
+  local ok, key = pcall(function()
+    return api.GetItemKeyFromItem(ItemLocation:CreateFromBagAndSlot(bag, slot))
+  end)
+  if not (ok and type(key) == "table") then return nil end
+  return MakeSpace.Auction.VersionKey(key.itemLevel, key.itemSuffix)
+end
+MakeSpace.Scanner.VersionKeyOf = versionKeyOf
+
+--- The whole item key the game gives for each copy of an item in your bags, every field,
+-- for /makespace rows.
+-- @return table list of { bag, slot, key } (key is nil when the game cannot say)
+function MakeSpace.Scanner.ItemKeysInBags(itemID)
+  local api = C_AuctionHouse
+  local found = {}
+  for _, place in ipairs(findAllInBags(itemID)) do
+    local key
+    if api and api.GetItemKeyFromItem and ItemLocation and ItemLocation.CreateFromBagAndSlot then
+      local ok, value = pcall(function()
+        return api.GetItemKeyFromItem(ItemLocation:CreateFromBagAndSlot(place.bag, place.slot))
+      end)
+      if ok and type(value) == "table" then key = value end
+    end
+    found[#found + 1] = { bag = place.bag, slot = place.slot, key = key }
+  end
+  return found
+end
+
 --- Gather item data from the WoW API for one bag slot.
 -- @param bag   number  Bag index
 -- @param slot  number  Slot index (1-N)
@@ -849,8 +890,8 @@ local function gatherItem(bag, slot, state)
   if item then
     item.link = containerInfo.hyperlink
     item.bonusKey = MakeSpace.Auction.BonusKey(containerInfo.hyperlink)
-    item.livePrice, item.liveAge, item.liveSteady, item.stalePrice, item.staleAge, item.liveSource =
-      MakeSpace.Live.FreshPrice(item)
+    item.versionKey = versionKeyOf(bag, slot)
+    MakeSpace.Live.Annotate(item)
   end
   -- Gear and quest items: a Use line on a finished quest item means it may still
   -- do something, so the verdict leaves it alone.
@@ -939,6 +980,13 @@ local function readAllSlots(bags, state)
     end
   end
   MakeSpace.Verdict.MarkBetterInBags(carriedItems, state.level)
+  -- What you carry of a stackable item, in all its stacks: "worth next to nothing" is
+  -- judged on that, so a small leftover stack says what the big ones say.
+  local held = {}
+  for _, item in ipairs(carriedItems) do
+    if (item.maxStack or 1) > 1 then held[item.id] = (held[item.id] or 0) + (item.count or 1) end
+  end
+  for _, item in ipairs(carriedItems) do item.heldCount = held[item.id] end
   return items
 end
 
@@ -955,6 +1003,8 @@ local atVendor = false
 function MakeSpace.Scanner.SetVendorOpen(open)
   atVendor = open and true or false
 end
+
+local TRADE_GOODS_CLASS_ID = 7
 
 -- Only the cheapest gray(s) keep their dot. The cached result is shared between
 -- slots, so silence them with a fresh table instead of editing it.
@@ -1001,11 +1051,34 @@ local function showBagGrays(grays)
   thinGrays(unsellable)
 end
 
+-- Crafting materials in several stacks show one dot, on the smallest stack (the least to
+-- lose; deleting it lights the next). Every stack has the same verdict, since it is
+-- judged on everything you carry of the item, so more dots would only say it again. At a
+-- vendor each one stays, as with grays: selling them all is the point of the visit.
+-- What a silenced stack would have shown: its tooltip still says it, and the count of
+-- green dots in the bags still includes it.
+local hiddenStackResults = {}
+
+local function thinStacks(stacksByItem)
+  if atVendor then return end
+  for _, stacks in pairs(stacksByItem) do
+    if #stacks > 1 then
+      local silenced = MakeSpace.Verdict.SilenceAllButCheapest(stacks, 1)
+      for _, entry in ipairs(stacks) do
+        if silenced[entry.key] then
+          hiddenStackResults[entry.key] = slotResults[entry.key]
+          slotResults[entry.key] = {}
+        end
+      end
+    end
+  end
+end
+
 -- Count the dots in your bags and what the green ones would sell for.
 local function summarizeBags(junkCandidates)
   lastSummary = { green = 0, yellow = 0, greenValue = 0 }
   for _, candidate in ipairs(junkCandidates) do
-    local result = slotResults[candidate.key]
+    local result = hiddenStackResults[candidate.key] or slotResults[candidate.key]
     if result and MakeSpace.Bags.IsCarried(candidate.bag) then
       if result.verdict == "green" then
         lastSummary.green = lastSummary.green + 1
@@ -1079,6 +1152,7 @@ local function scanAllSlots()
 
   -- Clear slot results, we're rebuilding from scratch
   slotResults = {}
+  hiddenStackResults = {}
   local carriedItems = {}
   lastScanError = nil
   local poorQuality = {}
@@ -1086,6 +1160,7 @@ local function scanAllSlots()
   local junkCandidates = {}
   local freeSlots = 0
   local stackRoom = {} -- itemID -> how many more fit in the stacks you carry
+  local materialStacks = {} -- itemID -> the carried stacks of a crafting material with a dot
 
   local bagsToScan = {}
   for bag = 0, MakeSpace.Bags.LastScanned() do bagsToScan[#bagsToScan + 1] = bag end
@@ -1125,6 +1200,12 @@ local function scanAllSlots()
         }
         if result.tag == MakeSpace.Verdict.POOR_QUALITY_TAG then
           poorQuality[#poorQuality + 1] = grayEntry(key, bag, slot, item, result)
+        elseif maxStack > 1 and item.classID == TRADE_GOODS_CLASS_ID and result.verdict
+            -- A mark of yours, or a keep, is about that stack: it is never silenced.
+            and not (item.isMarkedGreen or item.isKept or item.isFlagged) then
+          local stacks = materialStacks[item.id] or {}
+          materialStacks[item.id] = stacks
+          stacks[#stacks + 1] = { key = key, bag = bag, slot = slot, value = item.count or 1 }
         end
       end
     end
@@ -1135,6 +1216,7 @@ local function scanAllSlots()
   -- The bank is thinned the same way, apart from the bags.
   showBagGrays(poorQuality)
   thinGrays(poorQualityBank)
+  thinStacks(materialStacks)
   summarizeBags(junkCandidates)
   planMakeRoom(junkCandidates, stackRoom, freeSlots, state.level)
 end
@@ -1219,8 +1301,7 @@ local function lootItem(itemID, link, opensForLoot)
   if not item then return nil end
   item.bonusKey = MakeSpace.Auction.BonusKey(link)
   item.link = link
-  item.livePrice, item.liveAge, item.liveSteady, item.stalePrice, item.staleAge, item.liveSource =
-    MakeSpace.Live.FreshPrice(item)
+  MakeSpace.Live.Annotate(item)
   return item, state
 end
 
@@ -1419,6 +1500,25 @@ function MakeSpace.Scanner.GetResult(bag, slot)
   return slotResults[bag .. ":" .. slot]
 end
 
+--- What the tooltip says about a slot: its verdict, also when the dot is left to another
+-- stack of the same item (a crafting material in several stacks has one dot).
+function MakeSpace.Scanner.GetTooltipResult(bag, slot)
+  local key = bag .. ":" .. slot
+  return hiddenStackResults[key] or slotResults[key]
+end
+
+-- How many of an item you carry, in all its stacks (what the verdicts judge a stack by).
+local function carriedCountOf(itemID)
+  local total = 0
+  for bag = 0, MakeSpace.Bags.LastScanned() do
+    for slot = 1, C_Container.GetContainerNumSlots(bag) do
+      local info = C_Container.GetContainerItemInfo(bag, slot)
+      if info and info.itemID == itemID then total = total + (info.stackCount or 1) end
+    end
+  end
+  return total
+end
+
 --- The dot an item would get without any mark of yours: "green", "yellow" or nil.
 -- Unmarked, that is what the slot shows now; marked, the verdict is worked out again
 -- with the mark left off. Used by the item menu.
@@ -1426,13 +1526,15 @@ function MakeSpace.Scanner.DefaultVerdict(bag, slot)
   local itemID = C_Container.GetContainerItemID(bag, slot)
   if not itemID then return nil end
   if not MakeSpace.Overrides.Get(itemID) then
-    local result = slotResults[bag .. ":" .. slot]
+    local key = bag .. ":" .. slot
+    local result = hiddenStackResults[key] or slotResults[key]
     return result and not result.quiet and result.verdict or nil
   end
   local state = getPlayerState()
   local ok, item = pcall(gatherItem, bag, slot, state)
   if not ok or not item then return nil end
   item.isKept, item.isFlagged, item.isMarkedGreen = false, false, false
+  if (item.maxStack or 1) > 1 then item.heldCount = carriedCountOf(itemID) end
   local judged = MakeSpace.Verdict.Judge(item, state)
   return judged and judged.verdict or nil
 end
@@ -1547,7 +1649,7 @@ function MakeSpace.Scanner.CollectInventory()
       local containerInfo = C_Container.GetContainerItemInfo(bag, slot)
       if containerInfo then
         local itemID = containerInfo.itemID
-        local name, _, quality, itemLevel, reqLevel, _, subClassName, maxStack,
+        local name, _, quality, itemLevel, reqLevel, _, _, maxStack,
         equipSlot, _, sellPrice, classID, subClassID, bindType = getItemInfo(itemID)
         if not name then snapshot.uncached = snapshot.uncached + 1 end
 
@@ -1622,9 +1724,25 @@ function MakeSpace.Scanner.Explain(itemID)
     }
   end
 
+  -- Copies of one item can differ (versions of a green or blue), so each one is
+  -- judged on its own and listed when there is more than one.
+  local copies = {}
+  if fromBag then
+    for _, place in ipairs(findAllInBags(itemID)) do
+      local copy = gatherItem(place.bag, place.slot, state)
+      if copy then
+        copies[#copies + 1] = {
+          bag = place.bag, slot = place.slot, item = copy,
+          result = MakeSpace.Verdict.Judge(copy, state),
+        }
+      end
+    end
+  end
+
   return {
     item = item,
     fromBag = fromBag,
+    copies = copies,
     professionsKnown = state.professionsKnown,
     result = MakeSpace.Verdict.Judge(item, state),
     trace = MakeSpace.Verdict.Trace(item, state),

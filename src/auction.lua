@@ -1,16 +1,44 @@
 -- MakeSpace: what the auction house pays for an item, as the verdict reads it.
--- Pure, like the verdict. Joins the limit curves (src/curves.lua), live prices
--- (src/live.lua) and the player's own scan (src/scan.lua) into one answer per item:
---   CeilingFor    the price to judge by, and where it came from
+-- Pure, like the verdict (it reads the price tables in MakeSpace.Data, never the game).
+-- Joins the limit curves (src/curves.lua), live prices (src/live.lua) and the player's own
+-- scan (src/scan.lua) into one answer per item:
+--   CeilingFor, ScanCeilingFor, LiveCeiling, LiveFloor
+--                 the price to judge by and where it came from (the sources are listed
+--                 below), and the parts it is made of
 --   SellLimit     the most it may pay and still read as "just vendor it"
 --   Blocker       why a green must not stand (auction pays more)
---   PriceLine     the tooltip line for a hint that suggests the auction house
+--   PriceLine, SteadyPriceLine, PriceNote
+--                 the tooltip line for a hint that suggests the auction house
 --   SlotValueIfKnown, SaleValue   what a stack or one item fetches
 --   SteadyValue   what one item fetches for weighing loot against junk, trusting
 --                 only a live price that has held steady
+--   PriceSourceOf, TallySources   which source an item is priced from, and how many items
+--                 each covers, for the tab
+--   BonusKey, VersionKey, IsVersioned   telling the versions of one item apart
+--   IsTradeable, AddonShowsPrice, PricesMissing, MISSING_PRICES_REASON, PRICE_CAP_COPPER
+--
+-- Where a ceiling comes from (its "source"):
+--   live      a fresh price from Auctionator or TradeSkillMaster
+--   version   the scan's price for this very version of a random-suffix item
+--   versions  the dearest listed version, when the scan has none for this one
+--   scan      the scan's price for the whole item
+--   lone      one unit listed: what one seller asks (it can keep a green away, never give one)
+--   overcap   over PRICE_CAP_COPPER: no number, read as at least the cap
+--   suspect   far under the vendor price: a bait listing, it judges nothing
+--   unknown   a version the scan does not price (it may be the dear one)
+--   none      the scan does not list the item at all
+-- (PriceNote also takes "floor": Auctionator's price as the least a version fetches.)
 
 MakeSpace = MakeSpace or {}
 MakeSpace.Auction = {}
+
+MakeSpace.Auction.MISSING_PRICES_REASON =
+    "no recent auction prices (scan the auction house, or use Auctionator or TradeSkillMaster)"
+
+-- An item whose lowest price is over this has no price of its own in the scan, only a mark
+-- (see Scan.NewAccumulator): it is dear, so a green never stands on it.
+local PRICE_CAP_COPPER = 50000
+MakeSpace.Auction.PRICE_CAP_COPPER = PRICE_CAP_COPPER
 
 -- bindType values from GetItemInfo.
 local BIND_ON_PICKUP = 1
@@ -22,9 +50,9 @@ local function isTradeable(item)
   return not (item.isBound or item.bindType == BIND_ON_PICKUP or item.bindType == BIND_QUEST)
 end
 
--- Stackables are sold by the stack, gear one at a time, the rest in thin markets:
--- src/curves.lua holds the configuration of each kind and the limit curves.
---- The most the auction may pay for this item and still read as "just vendor it".
+--- The most the auction may pay for this item and still read as "just vendor it". Stackables
+-- are sold by the stack, gear one at a time, the rest in thin markets: src/curves.lua holds
+-- the configuration of each kind and the limit curves.
 local function sellLimit(item, source, state)
   return MakeSpace.Curves.Limit(item.sellPrice or 0, source, MakeSpace.Curves.TypeOf(item),
       state and state.priceAgeDays)
@@ -58,31 +86,56 @@ local function bonusKey(link)
   return table.concat(ids, "-")
 end
 
---- The auction ceiling for this very item. Random-suffix gear is one item id with
--- very different prices, so when the data lists versions only the player's own
--- counts: a version with no price gives nothing (it may be the rare, expensive
--- one), never the item's price.
--- An item whose price in the scan is over the cap has no price of its own, only a mark in
--- AuctionAboveCap. It is read as at least the cap: dear, so a green never stands on it.
-local ABOVE_CAP_COPPER = 50000
+--- The key of one version of an item as the auction house lists it: gear comes in one row
+-- per item level and suffix. The game's item key gives both for a row of the scan and for
+-- an item in the bags, so the two are matched on this.
+local function versionKey(itemLevel, itemSuffix)
+  return tostring(tonumber(itemLevel) or 0) .. ":" .. tostring(tonumber(itemSuffix) or 0)
+end
 
--- @return number|nil ceiling, string source ("version", "scan", "lone", "overcap" or "unknown")
+--- Does this item come in versions with their own prices (random-suffix gear, or anything
+-- the scan lists more than once)? Auctionator answers for the exact item link and may know
+-- a version's own price, but it is not known to hold one for every version, and
+-- TradeSkillMaster files every version under one key. So a price from either only works as
+-- a floor here, and the scan's price for the player's version judges.
+local function isVersioned(item)
+  if item.bonusKey then return true end
+  local suffix = item.versionKey and tonumber(item.versionKey:match(":(-?%d+)$"))
+  if suffix and suffix ~= 0 then return true end
+  local variants = MakeSpace.Data and MakeSpace.Data.AuctionVariantCeiling
+  return variants ~= nil and variants[item.id] ~= nil
+end
+
+-- A lowest price this far under the vendor price is not a market, it is a bait listing or
+-- a mistake: nobody sells for less than half of what a vendor pays. It judges nothing.
+-- (In a real scan no lowest price was under two thirds of the vendor price.)
+local SUSPECT_FRACTION = 0.5
+
+--- The auction ceiling for this very item, from the scan alone. Random-suffix gear is one
+-- item id with very different prices, so when the data lists versions only the player's
+-- own counts: a version with no price gives nothing (it may be the rare, expensive one),
+-- never the item's price.
+-- @return number|nil ceiling, string source (see the list at the top)
 local function scanCeilingFor(item)
   local data = MakeSpace.Data or {}
+  local vendor = item.sellPrice or 0
+  local function trusted(price) return not (vendor > 0 and price < vendor * SUSPECT_FRACTION) end
   local versions = data.AuctionVariantCeiling and data.AuctionVariantCeiling[item.id]
   if versions then
-    local own = item.bonusKey and versions[item.bonusKey]
+    local own = item.versionKey and versions[item.versionKey]
+    if own and not trusted(own) then return nil, "suspect" end
     if own then return own, "version" end
     return nil, "unknown"
   end
   local prices = data.AuctionPriceCeiling
   local price = prices and prices[item.id]
+  if price and not trusted(price) then return nil, "suspect" end
   if price then return price, "scan" end
-  -- One listing: what one seller asks. It can keep a green away, never give one.
   local lone = data.AuctionLone and data.AuctionLone[item.id]
+  if lone and not trusted(lone) then return nil, "suspect" end
   if lone then return lone, "lone" end
-  if data.AuctionAboveCap and data.AuctionAboveCap[item.id] then return ABOVE_CAP_COPPER, "overcap" end
-  return nil, "scan"
+  if data.AuctionAboveCap and data.AuctionAboveCap[item.id] then return PRICE_CAP_COPPER, "overcap" end
+  return nil, "none"
 end
 
 --- The player has no recent scan: with no live price either, nothing is known about what
@@ -94,23 +147,38 @@ end
 -- A fresh price from Auctionator or TSM (item.livePrice, set only when it saw the item in
 -- the last few days). It is the lowest listing, so one cheap listing can make an item look
 -- worth less than it is: a live price far below the player's own scan is not trusted,
--- unless several days agree on it, and the careful scan rules decide.
+-- unless several days agree on it, and the scan decides.
 local LIVE_LOWBALL_FRACTION = 0.5
+local LOWBALL_CHECKED = { scan = true, lone = true, overcap = true }
 
---- The live price to use for this item, or nil.
--- @return number|nil price, string|nil why it was not used (for /makespace why)
-local function liveCeiling(item)
+--- The live price to use for this item, or nil, and a note for /makespace why when it is far
+-- below the scan: said when the price is ignored, and when it is trusted all the same.
+-- A versioned item has no live price to judge by, but its price is still a floor (LiveFloor).
+-- @param scanned, scannedSource  the scan's ceiling for the item, when already known
+-- @return number|nil price, string|nil note
+local function liveCeiling(item, scanned, scannedSource)
   local live = item.livePrice
   if type(live) ~= "number" or live <= 0 then return nil end
-  local scanned, source = scanCeilingFor(item)
-  -- (a versioned item is not ignored here: ceilingFor never lets a live price judge it)
-  if scanned and (source == "scan" or source == "overcap") and not item.bonusKey and not item.liveSteady
-      and live < scanned * LIVE_LOWBALL_FRACTION then
-    return nil, "live price " .. MakeSpace.Verdict.FormatMoney(live)
-        .. " is far below your scan (" .. MakeSpace.Verdict.FormatMoney(scanned)
-        .. "), so it may be a lowball and is ignored"
+  if isVersioned(item) then return live end
+  if scannedSource == nil then scanned, scannedSource = scanCeilingFor(item) end
+  if scanned and LOWBALL_CHECKED[scannedSource] and live < scanned * LIVE_LOWBALL_FRACTION then
+    local money = MakeSpace.Verdict.FormatMoney
+    local far = "live price " .. money(live) .. " is far below your scan (" .. money(scanned) .. ")"
+    if item.liveSteady then return live, far .. " but steady over the last days, so it is trusted" end
+    return nil, far .. ", so it may be a lowball and is ignored"
   end
   return live
+end
+
+--- Auctionator's or TSM's fresh price, as it is. For a version the scan has no price for it
+-- may be another version's (the cheapest, as TSM gives), so it is taken as a floor: that is
+-- enough to say "it may fetch more at auction", though the dearest version's price is not
+-- (it belongs to another version). It need not be steady: the hint only says "look".
+-- @return number|nil copper
+local function liveFloor(item)
+  local live = item.livePrice
+  if type(live) == "number" and live > 0 then return live end
+  return nil
 end
 
 --- Does a price addon (Auctionator or TradeSkillMaster) have a reading for this item,
@@ -142,26 +210,15 @@ local function dearestVersionCeiling(item)
   return dearest
 end
 
---- A fresh price from Auctionator or TSM is the cheapest version's, so every version of
--- the item sells for about that much or more. That is enough to say "it may fetch more at
--- auction" for a version the scan has no price for, though the dearest version's price is
--- not (it belongs to another version). It need not be steady: the hint only says "look".
--- @return number|nil copper
-local function liveFloor(item)
-  return (liveCeiling(item))
-end
-
--- @return number|nil ceiling, string source ("live", "version", "versions", "scan", "overcap" or "unknown")
+-- @return number|nil ceiling, string source (see the list at the top)
 local function ceilingFor(item)
   local stored, source = scanCeilingFor(item)
   if source == "unknown" then
     local dearest = dearestVersionCeiling(item)
     if dearest then stored, source = dearest, "versions" end
   end
-  -- Auctionator files every version of a random-suffix item under one key, so its price
-  -- is the cheapest version's: it says nothing about a version, and never lowers it.
-  if item.bonusKey then return stored, source end
-  local live = liveCeiling(item)
+  if isVersioned(item) then return stored, source end
+  local live = liveCeiling(item, stored, source)
   if live then return live, "live" end
   return stored, source
 end
@@ -184,7 +241,7 @@ local function tallySources(items)
   local counts = { auctionator = 0, tsm = 0, scan = 0, none = 0 }
   local seen = {}
   for _, item in ipairs(items) do
-    local key = tostring(item.id) .. ":" .. tostring(item.bonusKey)
+    local key = tostring(item.id) .. ":" .. tostring(item.versionKey or item.bonusKey)
     if not seen[key] then
       seen[key] = true
       local source = priceSourceOf(item)
@@ -203,6 +260,7 @@ local function saleValue(item)
   if not isTradeable(item) then return vendor end
   local ceiling, source = ceilingFor(item)
   if not ceiling or source == "unknown" or source == "lone" then return vendor end
+  -- Careful: a version is valued at no more than the cheap end of what it may fetch.
   return math.max(vendor, math.floor(MakeSpace.Curves.SaleValue(ceiling, source, MakeSpace.Curves.TypeOf(item))))
 end
 
@@ -214,7 +272,7 @@ end
 -- @return number copper per item
 local function steadyValue(item)
   local vendor = item.sellPrice or 0
-  if not isTradeable(item) or item.bonusKey then return vendor end
+  if not isTradeable(item) or isVersioned(item) then return vendor end
   if not (item.livePrice and item.liveSteady) then return vendor end
   local net = math.floor(MakeSpace.Curves.SaleValue(item.livePrice, "live", MakeSpace.Curves.TypeOf(item)))
   return math.max(vendor, net)
@@ -274,6 +332,9 @@ local function blocker(item, state)
   if source == "unknown" then
     return "this version may sell for more at auction"
   end
+  if source == "suspect" then
+    return "its lowest auction price is far under the vendor price, so it may be a lowball"
+  end
   -- A reading the price rules did not trust (older than a few days, or not
   -- backed by the scan) still blocks when it is high, never when it is low.
   local reading = dearestReading(item)
@@ -293,11 +354,15 @@ local MIN_LISTING_PER_ITEM = 50
 
 --- An old Auctionator price (too old to judge a green by) that is still clearly
 -- under the listing limit, even raised for its age: the item is cheap, so the
--- hint to auction it can go, and its price is shown in place of the scan's.
--- Never gives a green by itself.
+-- hint to auction it can go, and its price is shown in place of the scan's. It stands in
+-- for the scan only when it is the newer of the two, or the scan does not list the item.
+-- Never gives a green by itself, and never unblocks one: `blocker` only lets an old
+-- reading raise the price, whatever its age.
 local function staleSaysCheap(item, state)
   local price = item.stalePrice
   if type(price) ~= "number" or price <= 0 then return false end
+  local scanAge = state and state.priceAgeDays
+  if scanAge and (item.staleAge or math.huge) >= scanAge and scanCeilingFor(item) then return false end
   local kind = MakeSpace.Curves.TypeOf(item)
   local raised = price * MakeSpace.Curves.Uncertainty("item", kind, item.staleAge)
   return raised <= sellLimit(item, "live", state)
@@ -334,14 +399,29 @@ local function priceLine(item, state)
   return nil, true
 end
 
+--- The same price line, but a live Auctionator price counts only when it has held
+-- steady (see Live.IsSteady). A lone reading is dropped, so the line falls back
+-- to the player's scan or to nothing.
+local function steadyPriceLine(item, state)
+  if item.livePrice and not item.liveSteady then
+    local withoutLive = {}
+    for key, value in pairs(item) do withoutLive[key] = value end
+    withoutLive.livePrice, withoutLive.liveAge = nil, nil
+    return priceLine(withoutLive, state)
+  end
+  return priceLine(item, state)
+end
+
 --- What the stack in this slot fetches, careful about the auction side, or nil when the
 -- price is not known. A price is known only when the data lists the item: a missing one
 -- means nobody lists it, which may mean rare, so it is never read as "worth little". An
 -- item that cannot be traded is worth its vendor price.
+-- A stackable item counts for everything you carry of it (item.heldCount, set by the
+-- scanner), so its stacks do not get different answers.
 -- @return number|nil copper for the whole slot
 local function slotValueIfKnown(item, state)
   local vendor = item.sellPrice or 0
-  local count = item.count or 1
+  local count = item.heldCount or item.count or 1
   if not isTradeable(item) then return vendor * count end
   local ceiling, source = ceilingFor(item)
   -- An old but clearly low reading from your own auction house stands in for
@@ -358,39 +438,25 @@ local function slotValueIfKnown(item, state)
   return math.max(vendor, padded) * count
 end
 
-MakeSpace.Auction.MISSING_PRICES_REASON =
-    "no recent auction prices (scan the auction house, or use Auctionator or TradeSkillMaster)"
-MakeSpace.Auction.ABOVE_CAP_COPPER = ABOVE_CAP_COPPER
-MakeSpace.Auction.IsTradeable = isTradeable
-MakeSpace.Auction.SellLimit = sellLimit
-MakeSpace.Auction.AddonShowsPrice = addonShowsPrice
-MakeSpace.Auction.BonusKey = bonusKey
-MakeSpace.Auction.LiveFloor = liveFloor
-MakeSpace.Auction.ScanCeilingFor = scanCeilingFor
-MakeSpace.Auction.LiveCeiling = liveCeiling
-MakeSpace.Auction.CeilingFor = ceilingFor
-MakeSpace.Auction.PriceSourceOf = priceSourceOf
-MakeSpace.Auction.TallySources = tallySources
-MakeSpace.Auction.SaleValue = saleValue
-MakeSpace.Auction.SteadyValue = steadyValue
-MakeSpace.Auction.PriceNote = priceNote
-MakeSpace.Auction.Blocker = blocker
---- The same price line, but a live Auctionator price counts only when it has held
--- steady (see Live.IsSteady). A lone reading is dropped, so the line falls back
--- to the player's scan or to nothing.
-local function steadyPriceLine(item, state)
-  if item.livePrice and not item.liveSteady then
-    local withoutLive = {}
-    for key, value in pairs(item) do withoutLive[key] = value end
-    withoutLive.livePrice, withoutLive.liveAge = nil, nil
-    return priceLine(withoutLive, state)
-  end
-  return priceLine(item, state)
-end
-
-MakeSpace.Auction.PriceLine = priceLine
-MakeSpace.Auction.SteadyPriceLine = steadyPriceLine
-MakeSpace.Auction.SlotValueIfKnown = slotValueIfKnown
-MakeSpace.Auction.PricesMissing = pricesMissing
-
-MakeSpace.Auction.LIVE_LOWBALL_FRACTION = LIVE_LOWBALL_FRACTION
+local Auction = MakeSpace.Auction
+Auction.IsTradeable = isTradeable
+Auction.SellLimit = sellLimit
+Auction.AddonShowsPrice = addonShowsPrice
+Auction.BonusKey = bonusKey
+Auction.VersionKey = versionKey
+Auction.IsVersioned = isVersioned
+Auction.LiveFloor = liveFloor
+Auction.ScanCeilingFor = scanCeilingFor
+Auction.LiveCeiling = liveCeiling
+Auction.CeilingFor = ceilingFor
+Auction.PriceSourceOf = priceSourceOf
+Auction.TallySources = tallySources
+Auction.SaleValue = saleValue
+Auction.SteadyValue = steadyValue
+Auction.PriceNote = priceNote
+Auction.Blocker = blocker
+Auction.PriceLine = priceLine
+Auction.SteadyPriceLine = steadyPriceLine
+Auction.SlotValueIfKnown = slotValueIfKnown
+Auction.PricesMissing = pricesMissing
+Auction.LIVE_LOWBALL_FRACTION = LIVE_LOWBALL_FRACTION

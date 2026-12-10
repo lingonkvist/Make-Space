@@ -1,12 +1,11 @@
 -- MakeSpace: how much more than a vendor the auction house may pay before a
 -- "just vendor it" verdict is withheld.
 --
--- The price comes from the player's own market, read in the last days, so it is taken as
--- it is: Auctionator's or TradeSkillMaster's (source "live") or the player's own scan
--- ("scan", at most a week old; src/scan.lua). Only a reading older than that is raised
--- for its age, and a version's price (the pricey end of that version) is used as it is.
+-- The price comes from the player's own market, read in the last days: Auctionator's or
+-- TradeSkillMaster's (source "live", taken as it is) or the player's own scan (at most a
+-- week old; src/scan.lua), which is read as higher than it says (see SCAN_PADDING below).
 --
--- Both start from the same break-even: selling at auction keeps 95% of the price, and
+-- Every source starts from the same break-even: selling at auction keeps 95% of the price, and
 -- the deposit is lost when a listing expires. The auction is worth a trip when 95% of
 -- its price clears the vendor price by a margin: a share of the vendor price (large for
 -- cheap items, small for dear ones) plus a flat amount for the trip. Both parts grow
@@ -67,15 +66,28 @@ function MakeSpace.Curves.OutlierFactor(kind)
   return configFor(kind).outlierFactor
 end
 
--- A version's price is already the pricey end of that version (75th percentile, see
--- src/scan.lua), so it gets no more.
-local PADDED_SOURCES = { version = true, versions = true }
--- The player's own scan is their own market a few days ago: it is not read as higher. It
--- stops being used after a week (src/scan.lua).
-local OWN_MARKET_SOURCES = { scan = true }
+-- Where a price comes from decides how much it is padded (see Uncertainty):
+--   live         Auctionator's or TSM's current price: taken as it is
+--   scan sources the player's own scan reads each item's lowest price, which is the cheap
+--                end of its market, so every price taken from it is read as higher by
+--                SCAN_PADDING: a lowest price 1.3 times too low is the usual miss, and the
+--                miss that matters is the one that makes a dear item look cheap. Against
+--                the price a full list gave (the cheaper quarter of all listings) the
+--                lowest was the same for half of the items, up to 1.03 to 1.28 times lower
+--                for nine in ten, and a few times lower for the rest (all of them bait
+--                listings far under the vendor price, which Auction ignores).
+--   unpadded     a version's own price is the lowest price of that very version, which is
+--                what it sells for, so it gets no padding.
+--   anything else  an old Auctionator reading ("item"): raised by the kind's uncertainty.
+local SCAN_SOURCES = { scan = true, lone = true, overcap = true }
+local UNPADDED_SOURCES = { version = true, versions = true }
+local SCAN_PADDING = 1.3
+MakeSpace.Curves.SCAN_PADDING = SCAN_PADDING
 
 -- Prices move, most of all in the first weeks of a new realm. A reading older than a
--- week is read as a little higher for every day beyond it, up to a cap.
+-- week is read as a little higher for every day beyond it, up to a cap. This applies to an
+-- old Auctionator reading, and to a scan that ages past the week during one long session
+-- (the scan is chosen at login and after a scan, see Scan.SelectPrices).
 local FREE_AGE_DAYS = 7
 local UNCERTAINTY_PER_DAY = 0.01
 local MAX_AGE_UNCERTAINTY = 0.15
@@ -93,7 +105,8 @@ end
 -- 1 for a live price.
 function MakeSpace.Curves.Uncertainty(source, kind, ageDays)
   if source == "live" then return 1 end
-  local factor = (PADDED_SOURCES[source] or OWN_MARKET_SOURCES[source]) and 1 or configFor(kind).uncertainty
+  local factor = SCAN_SOURCES[source] and SCAN_PADDING or UNPADDED_SOURCES[source] and 1
+      or configFor(kind).uncertainty
   local over = (ageDays or 0) - FREE_AGE_DAYS
   if over > 0 then
     factor = factor + math.min(MAX_AGE_UNCERTAINTY, over * UNCERTAINTY_PER_DAY)
@@ -104,7 +117,8 @@ end
 --- The most an item may fetch at auction (per item, copper) and still read as "about
 -- the same as the vendor": at or under it, vendoring loses nothing worth the trip.
 -- @param vendor number  vendor sell price of one item
--- @param source string  "live", "scan", "version" or "versions"
+-- @param source string  "live", "scan", "lone", "overcap", "version", "versions" or "item"
+--   (an old Auctionator reading)
 -- @param kind string  "stackable", "gear" or "other"
 -- @param ageDays number|nil  days since the price was read
 function MakeSpace.Curves.Limit(vendor, source, kind, ageDays)
@@ -118,6 +132,6 @@ end
 local VERSION_SALE_FRACTION = 0.6
 function MakeSpace.Curves.SaleValue(price, source, kind)
   if source == "live" then return price * NET_OF_CUT end
-  if PADDED_SOURCES[source] then return price * VERSION_SALE_FRACTION end
+  if UNPADDED_SOURCES[source] then return price * VERSION_SALE_FRACTION end
   return price * NET_OF_CUT * configFor(kind).saleFraction
 end

@@ -60,15 +60,6 @@ function MakeSpace.Live.TsmApi()
   return nil
 end
 
---- The addons that can give a price, by name, for /makespace status.
--- @return table list of names
-function MakeSpace.Live.SourceNames()
-  local names = {}
-  if MakeSpace.Live.Api() then names[#names + 1] = "Auctionator" end
-  if MakeSpace.Live.TsmApi() then names[#names + 1] = "TradeSkillMaster" end
-  return names
-end
-
 local AUCTIONATOR_NOTE = "seen in the last " .. MakeSpace.Live.MAX_AGE_DAYS .. " days"
 local TSM_NOTE = "its data has no age, so it counts as current"
 
@@ -120,10 +111,10 @@ end
 
 --- The readings behind a live price: Auctionator's current price and the lowest
 -- and highest reading of each recent day, newest first.
--- @return table list of copper values (empty when the history cannot be read)
-function MakeSpace.Live.Samples(item, price, auctionator)
+-- @param days table|nil  the recorded days (History), nil when they cannot be read
+-- @return table list of copper values
+local function samplesFrom(days, price)
   local samples = { price }
-  local days = MakeSpace.Live.History(item, auctionator)
   if days then
     local newest = days[1].day
     for _, d in ipairs(days) do
@@ -171,8 +162,8 @@ end
 -- and the dearest reading no more than a quarter above the cheapest. A one-off lowball is
 -- a single day or a wide range; a price several days agree on is the market's own, even
 -- when it differs from the scan.
-function MakeSpace.Live.IsSteady(item, auctionator)
-  local days = MakeSpace.Live.History(item, auctionator)
+-- @param days table|nil  the recorded days (History)
+local function steadyFrom(days)
   if not days then return false end
   local newest, count, lowest, highest = days[1].day, 0, nil, nil
   for _, d in ipairs(days) do
@@ -183,6 +174,10 @@ function MakeSpace.Live.IsSteady(item, auctionator)
     end
   end
   return count >= 2 and lowest > 0 and highest <= lowest * 1.25
+end
+
+function MakeSpace.Live.IsSteady(item, auctionator)
+  return steadyFrom(MakeSpace.Live.History(item, auctionator))
 end
 
 --- The fresh auction price in copper for one item, and its age in days, or nil. Also,
@@ -234,10 +229,17 @@ function MakeSpace.Live.ReadSources(item, api, auctionator, tsm)
   return nil, nil, nil, stale, staleAge, nil
 end
 
+--- Put the live price, how old it is, whether it is steady, the old price (and its age)
+-- and which addon it came from on an item as the scanner gathers it.
+function MakeSpace.Live.Annotate(item)
+  item.livePrice, item.liveAge, item.liveSteady, item.stalePrice, item.staleAge, item.liveSource =
+      MakeSpace.Live.FreshPrice(item)
+end
+
 --- TradeSkillMaster's market value for an item, in copper, or nil. Items that come in
 -- versions (random suffixes) are left out: TSM's price for "i:id" is for the base item.
 function MakeSpace.Live.ReadTsm(item, tsm)
-  if not (tsm and type(item.id) == "number") or item.bonusKey then return nil end
+  if not (tsm and type(item.id) == "number") or MakeSpace.Auction.IsVersioned(item) then return nil end
   local ok, price = pcall(tsm.GetCustomPriceValue, MakeSpace.Live.TSM_SOURCE, "i:" .. item.id)
   if not ok or type(price) ~= "number" or price <= 0 then return nil end
   return price
@@ -258,7 +260,6 @@ function MakeSpace.Live.ClearCache() priceCache = {} end
 
 --- The uncached read behind FreshPrice.
 function MakeSpace.Live.ReadPrice(item, api, auctionator)
-
   -- Auctionator falls back to a price saved under another version of the item
   -- when it has none for this one; only prices for this item itself count.
   if api.IsAuctionDataExactByItemLink then
@@ -274,12 +275,29 @@ function MakeSpace.Live.ReadPrice(item, api, auctionator)
     return nil
   end
   -- Typical, not highest: a lone overpriced listing never lifts the price.
+  local days = MakeSpace.Live.History(item, auctionator)
   local factor = MakeSpace.Curves.OutlierFactor(MakeSpace.Curves.TypeOf(item))
-  local typical = MakeSpace.Live.Typical(MakeSpace.Live.Samples(item, price, auctionator), factor)
+  local typical = MakeSpace.Live.Typical(samplesFrom(days, price), factor)
   if typical and typical > 0 then price = typical end
   -- Too old to judge by: handed back apart, as the stale price and its age.
   if age > MakeSpace.Live.MAX_AGE_DAYS then return nil, nil, nil, price, age end
-  return price, age, MakeSpace.Live.IsSteady(item, auctionator)
+  return price, age, steadyFrom(days)
+end
+
+--- The recorded days as text for /makespace why: "day 2505: 3s-5s, day 2504: ...".
+local function historyTextFrom(days)
+  if not days then return "" end
+  local parts = {}
+  for i = 1, math.min(#days, 5) do
+    local d = days[i]
+    parts[#parts + 1] = "day " .. d.day .. ": " .. MakeSpace.Verdict.FormatMoney(d.low)
+        .. (d.high ~= d.low and (" to " .. MakeSpace.Verdict.FormatMoney(d.high)) or "")
+  end
+  return "\n  Auctionator history: " .. table.concat(parts, ", ")
+end
+
+function MakeSpace.Live.HistoryText(item, auctionator)
+  return historyTextFrom(MakeSpace.Live.History(item, auctionator))
 end
 
 --- What Auctionator reports for an item, unfiltered, for /makespace why.
@@ -294,28 +312,18 @@ function MakeSpace.Live.Describe(item, api)
     if not ok then return "error" end
     return tostring(value)
   end
-  return "Auctionator says: price " .. ask(api.GetAuctionPriceByItemLink) .. " copper, last seen "
+  local price = ask(api.GetAuctionPriceByItemLink)
+  local days = MakeSpace.Live.History(item)
+  local kind = MakeSpace.Curves.TypeOf(item)
+  local factor = MakeSpace.Curves.OutlierFactor(kind)
+  local typical = MakeSpace.Live.Typical(samplesFrom(days, tonumber(price) or 0), factor)
+  return "Auctionator says: price " .. price .. " copper, last seen "
       .. ask(api.GetAuctionAgeByItemLink) .. " days ago, exact item "
       .. ask(api.IsAuctionDataExactByItemLink)
-      .. ", typical over the last days " .. tostring(MakeSpace.Live.Typical(
-          MakeSpace.Live.Samples(item, tonumber((select(2, pcall(api.GetAuctionPriceByItemLink, CALLER_ID, item.link)))) or 0, nil),
-          MakeSpace.Curves.OutlierFactor(MakeSpace.Curves.TypeOf(item))))
-      .. " copper (readings above " .. MakeSpace.Curves.OutlierFactor(MakeSpace.Curves.TypeOf(item))
-      .. "x the median are left out; " .. MakeSpace.Curves.TypeOf(item) .. ")"
-      .. (MakeSpace.Live.IsSteady(item) and ", steady over the last days" or "")
-      .. (item.bonusKey and "; versioned item: Auctionator cannot tell versions apart, so this is the cheapest version's price" or "")
-      .. MakeSpace.Live.HistoryText(item)
-end
-
---- The recorded days as text for /makespace why: "day 2505: 3s-5s, day 2504: ...".
-function MakeSpace.Live.HistoryText(item, auctionator)
-  local days = MakeSpace.Live.History(item, auctionator)
-  if not days then return "" end
-  local parts = {}
-  for i = 1, math.min(#days, 5) do
-    local d = days[i]
-    parts[#parts + 1] = "day " .. d.day .. ": " .. MakeSpace.Verdict.FormatMoney(d.low)
-        .. (d.high ~= d.low and (" to " .. MakeSpace.Verdict.FormatMoney(d.high)) or "")
-  end
-  return "\n  Auctionator history: " .. table.concat(parts, ", ")
+      .. ", typical over the last days " .. tostring(typical)
+      .. " copper (readings above " .. factor .. "x the median are left out; " .. kind .. ")"
+      .. (steadyFrom(days) and ", steady over the last days" or "")
+      .. (MakeSpace.Auction.IsVersioned(item)
+          and "; versioned item: Make Space judges by its own scan's price for your version, and uses this one only as a floor" or "")
+      .. historyTextFrom(days)
 end

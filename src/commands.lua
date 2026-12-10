@@ -119,8 +119,12 @@ function MakeSpace.Commands.SetupFacts()
       else
         line = line .. "; auction house closed"
       end
-      return line .. "; offer " .. MakeSpace.ScanUI.OfferStatus()
-          .. " (scan from the Make Space tab in the auction house, or /makespace scan)"
+      if MakeSpace.ScanUI.WantsTab() then
+        line = line .. " (scan from the Make Space tab in the auction house, or /makespace scan)"
+      else
+        line = line .. " (scan with Auctionator and Make Space reads the list, or /makespace scan)"
+      end
+      return line .. "; " .. MakeSpace.Scan.TraceText()
     end },
     { key = "settings", label = "Settings", read = function() return MakeSpace.Commands.SettingsText() end },
     { key = "safetyChecks", label = "Safety checks", read = function()
@@ -129,6 +133,11 @@ function MakeSpace.Commands.SetupFacts()
     { key = "marks", label = "Your marks", read = function()
       local counts = MakeSpace.Overrides.Counts()
       return counts.green .. " green, " .. counts.yellow .. " yellow, " .. counts.none .. " no dot"
+    end },
+    { key = "bagPrices", label = "Bag prices from", reportOnly = true, read = function()
+      local counts = MakeSpace.Scanner.PriceSources()
+      return counts.auctionator .. " Auctionator, " .. counts.tsm .. " TradeSkillMaster, " .. counts.scan
+          .. " your scan, " .. counts.none .. " none (tradable items, each counted once)"
     end },
     { key = "scanTrace", label = "Last price scan", reportOnly = true, read = function()
       return MakeSpace.Scan.TraceText()
@@ -178,6 +187,136 @@ function MakeSpace.Commands.SettingNote(result)
     return "this one is yellow, and Show yellow dots is off in the settings, so no dot is drawn"
   end
   return nil
+end
+
+-- How many versions /makespace why lists before it says "and N more".
+local VERSIONS_SHOWN = 12
+
+local SOURCE_WORDS = {
+  live = "a fresh Auctionator or TradeSkillMaster price",
+  version = "this version's own lowest price",
+  versions = "the dearest listed version",
+  scan = "the item's lowest price",
+  lone = "one unit listed",
+  overcap = "over the price cap, read as at least the cap",
+  suspect = "far under the vendor price, so ignored",
+  unknown = "a version your scan does not price",
+  none = "not in your scan",
+}
+
+--- What the auction side of the verdict reads, as chat lines for /makespace why: the scan's
+-- own answer, the price judged by, the price a green would stand on, and the limit.
+-- @return table list of strings (empty for an item that cannot be auctioned)
+function MakeSpace.Commands.AuctionLines(item, state)
+  local Auction, money = MakeSpace.Auction, MakeSpace.Verdict.FormatMoney
+  if not Auction.IsTradeable(item) then return {} end
+  local lines = {}
+  local scanned, scanSource = Auction.ScanCeilingFor(item)
+  local versions = MakeSpace.Data and MakeSpace.Data.AuctionVariantCeiling
+      and MakeSpace.Data.AuctionVariantCeiling[item.id]
+  local list = {}
+  for key, price in pairs(versions or {}) do list[#list + 1] = { key = key, price = price } end
+  table.sort(list, function(a, b)
+    if a.price ~= b.price then return a.price < b.price end
+    return a.key < b.key
+  end)
+  if versions and not item.versionKey then
+    -- Not a copy you carry: no version to pick, so say what the scan holds for all of them.
+    lines[#lines + 1] = "your scan: this item comes in " .. #list .. " priced versions (see below), none picked "
+        .. "because it is not in your bags"
+  else
+    lines[#lines + 1] = "your scan: " .. (scanned and (money(scanned) .. ", ") or "") .. SOURCE_WORDS[scanSource]
+        .. (item.versionKey and (" (version " .. item.versionKey .. ")") or "")
+        .. (Auction.IsVersioned(item) and ", an item with versions" or "")
+  end
+  if #list > 0 then
+    local parts = {}
+    for i = 1, math.min(#list, VERSIONS_SHOWN) do
+      parts[#parts + 1] = list[i].key .. " " .. money(list[i].price) .. (list[i].key == item.versionKey and " (yours)" or "")
+    end
+    lines[#lines + 1] = "versions in your scan, cheapest first: " .. table.concat(parts, ", ")
+        .. (#list > VERSIONS_SHOWN and (", and " .. (#list - VERSIONS_SHOWN) .. " more") or "")
+  end
+  local ceiling, source = Auction.CeilingFor(item)
+  if ceiling then
+    lines[#lines + 1] = "price judged by: " .. money(ceiling) .. ", " .. SOURCE_WORDS[source]
+    lines[#lines + 1] = "auction price limit for vendoring: "
+        .. money(math.floor(Auction.SellLimit(item, source, state))) .. " (vendor pays "
+        .. money(item.sellPrice or 0) .. ")"
+  else
+    lines[#lines + 1] = "price judged by: nothing, so no green"
+  end
+  return lines
+end
+
+--- One line per copy of an item in your bags: where it is, which version it is, what
+-- the scan and the live price say about it, and what it got.
+-- @param copy table { bag, slot, item, result }
+-- @return string
+function MakeSpace.Commands.CopyLine(copy)
+  local Auction, money = MakeSpace.Auction, MakeSpace.Verdict.FormatMoney
+  local item, result = copy.item, copy.result
+  local scanned, scanSource = Auction.ScanCeilingFor(item)
+  local judged, judgedSource = Auction.CeilingFor(item)
+  local parts = {
+    "bag " .. copy.bag .. " slot " .. copy.slot,
+    "version " .. tostring(item.versionKey or "unknown"),
+    "scan " .. (scanned and money(scanned) or "none") .. " (" .. tostring(scanSource) .. ")",
+    "live " .. (item.livePrice and money(item.livePrice) or "none"),
+    "judged by " .. (judged and (money(judged) .. " (" .. tostring(judgedSource) .. ")") or "nothing"),
+    (result and result.verdict or "no dot")
+        .. ((result and result.reason) and (", " .. result.reason) or ""),
+  }
+  return table.concat(parts, "; ")
+end
+
+--- Every field of an item key, sorted, as "name=value" pairs.
+local function keyFields(key)
+  local names = {}
+  for name in pairs(key) do names[#names + 1] = tostring(name) end
+  table.sort(names)
+  local parts = {}
+  for _, name in ipairs(names) do parts[#parts + 1] = name .. "=" .. tostring(key[name]) end
+  return table.concat(parts, " ")
+end
+
+--- What the auction house holds right now for one item, next to what Make Space stored, as chat
+-- lines for /makespace rows. Rows that share a version key are marked, because the stored
+-- table keeps one price per key.
+-- @param itemID number
+-- @param rows table|nil  the browse rows the game holds ({ itemKey, minPrice, totalQuantity })
+-- @param stored table|nil  version key -> stored price for this item
+-- @param copies table  list of { bag, slot, key } from the bags
+-- @return table list of strings
+function MakeSpace.Commands.RowLines(itemID, rows, stored, copies)
+  local money = MakeSpace.Verdict.FormatMoney
+  local lines, mine, perKey = {}, {}, {}
+  for _, row in ipairs(rows or {}) do
+    local key = type(row) == "table" and row.itemKey
+    if type(key) == "table" and key.itemID == itemID then
+      mine[#mine + 1] = row
+      local versionKey = MakeSpace.Auction.VersionKey(key.itemLevel, key.itemSuffix)
+      perKey[versionKey] = (perKey[versionKey] or 0) + 1
+    end
+  end
+  if #(rows or {}) == 0 then
+    lines[#lines + 1] = "the game holds no browse list right now: open the auction house and search for the item"
+  else
+    lines[#lines + 1] = #mine .. " of " .. #rows .. " browse rows are this item:"
+  end
+  for _, row in ipairs(mine) do
+    local versionKey = MakeSpace.Auction.VersionKey(row.itemKey.itemLevel, row.itemKey.itemSuffix)
+    local saved = stored and stored[versionKey]
+    lines[#lines + 1] = "  row " .. keyFields(row.itemKey) .. "; lowest " .. money(row.minPrice or 0)
+        .. ", " .. tostring(row.totalQuantity) .. " listed; stored for " .. versionKey .. ": "
+        .. (saved and money(saved) or "nothing")
+        .. (perKey[versionKey] > 1 and "; SHARES ITS VERSION KEY WITH ANOTHER ROW" or "")
+  end
+  for _, copy in ipairs(copies or {}) do
+    lines[#lines + 1] = "  your copy in bag " .. copy.bag .. " slot " .. copy.slot .. ": "
+        .. (copy.key and keyFields(copy.key) or "the game gave no key")
+  end
+  return lines
 end
 
 --- The facts as chat lines for /makespace status.
@@ -337,7 +476,6 @@ local COMMAND_HANDLERS = {
     print("  /makespace prices auctionator|tsm - Which addon's prices come first (the other fills in)")
     print("  /makespace settings       - Open the options panel (Options > AddOns > Make Space)")
     print("  /makespace scan           - Read the auction house prices (open the auction house first)")
-    print("  /makespace offer          - Show the offer to scan again (to see it; open the auction house first)")
     print("  /makespace summary        - What the dots in your bags add up to")
     print("  /makespace help           - Show this message")
     print("  [item] can be a shift-clicked link, an item ID or an item name.")
@@ -346,6 +484,7 @@ local COMMAND_HANDLERS = {
     print("  /makespace why [item]     - Why an item does or doesn't get a dot")
     print("  /makespace loot           - What the make-room plan sees (loot window open)")
     print("  /makespace glow           - Test the delete glow on your first item")
+    print("  /makespace rows [item]    - What the auction house lists for an item next to what was stored (at the auction house)")
     print("  /makespace status         - Version, bag UI and counts")
     print("  /makespace bank           - What Make Space sees of the bank")
     print("  /makespace tiers          - Check the potion and bandage tiers against your game")
@@ -353,8 +492,21 @@ local COMMAND_HANDLERS = {
   scan = function()
     MakeSpace.Scan.StartFromGame()
   end,
-  offer = function()
-    MakeSpace.ScanUI.PreviewOffer()
+  rows = function(argument)
+    local itemID = MakeSpace.Commands.ParseItemID(argument, lookupItemLinkByName)
+    if not itemID then
+      say("Usage: /makespace rows [item]  (at the auction house, after searching for the item)")
+      return
+    end
+    local api = _G.C_AuctionHouse
+    local ok, rows = pcall(function() return api and api.GetBrowseResults and api.GetBrowseResults() end)
+    local stored = MakeSpace.Data and MakeSpace.Data.AuctionVariantCeiling
+        and MakeSpace.Data.AuctionVariantCeiling[itemID]
+    say("auction rows for item " .. itemID)
+    for _, line in ipairs(MakeSpace.Commands.RowLines(itemID, ok and rows or nil, stored,
+        MakeSpace.Scanner.ItemKeysInBags(itemID))) do
+      print("  " .. line)
+    end
   end,
   summary = function()
     MakeSpace.Commands.PrintSummary()
@@ -409,6 +561,15 @@ local COMMAND_HANDLERS = {
     end
     for _, line in ipairs(MakeSpace.Verdict.SellAtVendorFacts(item, explained.state)) do
       print("  " .. line)
+    end
+    for _, line in ipairs(MakeSpace.Commands.AuctionLines(item, explained.state)) do
+      print("  " .. line)
+    end
+    if #(explained.copies or {}) > 1 then
+      print("  your " .. #explained.copies .. " copies, each judged on its own:")
+      for _, copy in ipairs(explained.copies) do
+        print("    " .. MakeSpace.Commands.CopyLine(copy))
+      end
     end
     print("  " .. MakeSpace.Live.Describe(item))
     print("  " .. MakeSpace.Live.DescribeTsm(item, MakeSpace.Live.TsmApi()))

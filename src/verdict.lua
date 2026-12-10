@@ -1187,19 +1187,22 @@ end
 -- one: "Major Healing Potion (level 45)". Nothing for a potion the data does
 -- not list, so an unknown potion never gets a guess.
 -- The second answer is true when the potion is listed and none of its line is a step up:
--- it is the best you can use, so there is nothing to say about it.
+-- it is the best you can use, so there is nothing to say about it. The third is how many
+-- usable tiers there are above this one, plus one: 1 for the best, 2 for the one below it.
 local function betterPotion(item, state)
   local lookup, data = tierLookup()
   local here = lookup.potions[item.id]
   if not here then return nil, false end
   if here.line == "mana" and CLASSES_WITHOUT_MANA[state.playerClass or ""] then return nil, false end
   local tiers = data.potions[here.line]
+  local best, rank = nil, 1
   for index = #tiers, here.index + 1, -1 do
     if (state.level or 0) >= tiers[index].level then
-      return tiers[index].name .. " (level " .. tiers[index].level .. ")", false
+      best = best or (tiers[index].name .. " (level " .. tiers[index].level .. ")")
+      rank = rank + 1
     end
   end
-  return nil, true
+  return best, best == nil, rank
 end
 
 -- The best bandage you have learned to make, when it beats this one. The scanner
@@ -1311,10 +1314,12 @@ local function evaluateOutleveledConsumable(item, state)
     cutoff = math.min(cutoff, (state.level or 1) - NO_BETTER_GAP)
   end
   if reqLevel > cutoff then return nil end
-  local better, isBest
-  if item.subClassID == POTION_SUBCLASS then better, isBest = betterPotion(item, state) end
-  -- The best potion of its kind you can use is worth keeping, however low its level.
+  local better, isBest, rank
+  if item.subClassID == POTION_SUBCLASS then better, isBest, rank = betterPotion(item, state) end
+  -- The best potion of its kind you can use is worth keeping, however low its level. So is
+  -- the one below it: no dot, only a line that says which is the best (the 7th answer).
   if isBest then return nil end
+  if rank == 2 then return nil, nil, nil, nil, nil, nil, MakeSpace.Notes.BestForYou(better) end
   return yellow("low_level_consumable", CONSUMABLE_NOUNS[item.subClassID], reqLevel, state.level or 1, better)
 end
 
@@ -1521,15 +1526,8 @@ local function checkSellAtVendor(item, state)
   local function addNote(text) check.notes[#check.notes + 1] = "sell check: " .. text end
 
   local ceiling, source = Auction.CeilingFor(item)
-  local _, ignored = Auction.LiveCeiling(item)
-  if ignored then addNote(ignored) end
-  if source == "live" and item.liveSteady then
-    local scanned, scannedSource = Auction.ScanCeilingFor(item)
-    if scanned and (scannedSource == "scan" or scannedSource == "overcap" or scannedSource == "lone") and ceiling < scanned * Auction.LIVE_LOWBALL_FRACTION then
-      addNote("live price " .. money(ceiling) .. " is far below your scan (" .. money(scanned)
-          .. ") but steady over the last days, so it is trusted")
-    end
-  end
+  local _, liveNote = Auction.LiveCeiling(item)
+  if liveNote then addNote(liveNote) end
 
   -- Green gear is judged on the scan. With a fresh live price the price is
   -- known, so blue gear can be judged too (epics never are).
@@ -1556,13 +1554,13 @@ local function checkSellAtVendor(item, state)
   if source ~= "live" and Auction.PricesMissing() then
     -- Gear this rule would have judged, but for the missing prices.
     check.waitingForPrices = true
-    addNote("no recent auction prices (scan the auction house, or use Auctionator or TradeSkillMaster), so no verdict")
+    addNote(Auction.MISSING_PRICES_REASON .. ", so no verdict")
     return check
   end
   local floorOnly = false
   if not ceiling and source == "unknown" then
     -- No price for this version and too few versions to stand in for it: Auctionator's
-    -- price (the cheapest version's) is still a floor, and a floor far over the vendor
+    -- price is still a floor (it may be another version's), and a floor far over the vendor
     -- price is enough for "consider auctioning", never for a green.
     local floor = Auction.LiveFloor(item)
     if floor and floor > Auction.SellLimit(item, "versions", state) then
@@ -1571,8 +1569,11 @@ local function checkSellAtVendor(item, state)
   end
   if not ceiling then
     if source == "unknown" then
-      addNote("this version has no auction price in your scan (bonus "
-          .. tostring(item.bonusKey) .. "), so no verdict")
+      addNote("this version has no auction price in your scan (version "
+          .. tostring(item.versionKey) .. "), so no verdict")
+    elseif source == "suspect" then
+      addNote("the lowest price in your scan is far under the vendor price (" .. money(item.sellPrice)
+          .. "), so it may be a lowball, no verdict")
     else
       addNote("no auction price in your scan (vendor " .. money(item.sellPrice) .. ")")
     end
@@ -1581,16 +1582,19 @@ local function checkSellAtVendor(item, state)
   local limit = Auction.SellLimit(item, source, state)
   local within = ceiling <= limit
   check.ceiling, check.limit, check.source = ceiling, limit, source
+  -- Both "consider auctioning" and a green go by this version's own price.
+  check.worthAuction = not within
+  local exactWithin = within
   addNote("vendor " .. money(item.sellPrice) .. ", auction ceiling " .. money(ceiling)
       .. (source == "live" and " (live price from Auctionator)"
-          or source == "version" and " (this version, bonus " .. tostring(item.bonusKey) .. ")"
+          or source == "version" and " (this version, " .. tostring(item.versionKey) .. ")"
           or source == "lone" and " (one listing in your scan)"
           or source == "versions" and floorOnly
-              and " (this version has no price in your scan; Auctionator's price is the cheapest version's, a floor)"
+              and " (this version has no price in your scan; Auctionator's price is taken as a floor)"
           or source == "versions" and " (this version has no price in your scan, so the dearest listed version)"
           or " (whole item, from your own scan)")
       .. ", limit " .. money(limit)
-      .. (within and " (within)" or " (auction pays too much)"))
+      .. (exactWithin and " (within)" or " (auction pays too much)"))
 
   if source == "lone" and within then
     addNote("the scan saw one listing of it, which is too little to call it safe, so no verdict")
@@ -1618,14 +1622,14 @@ end
 
 local function evaluateSellAtVendor(item, state)
   local check = checkSellAtVendor(item, state)
-  if check and check.settled and not check.passes and Auction.IsTradeable(item) then
+  if check and check.settled and check.worthAuction and Auction.IsTradeable(item) then
     if check.source ~= "versions" then
       return yellow("auction_it", Auction.PriceNote(item, check.ceiling, check.source),
           check.source == "live" or Auction.AddonShowsPrice(item))
     end
     -- A price borrowed from another version only keeps a green away: quoting it as this
     -- item's price would be wrong by as much as the versions differ. What Auctionator
-    -- shows is the cheapest version's, so it is a floor, and it may be quoted as "from".
+    -- shows may be another version's, so it is a floor, and it may be quoted as "from".
     local floor = Auction.LiveFloor(item)
     if floor and floor > check.limit then
       return yellow("auction_it", Auction.PriceNote(item, floor, "floor"), true)
@@ -1778,9 +1782,9 @@ end
 --   is worth next to nothing. auctionNoteLive: a price addon shows a price for the item
 --   itself, so the note would only repeat it.
 local function runRule(rule, item, state)
-  local verdict, reason, detail, tag, heading, waiting = rule.evaluate(item, state)
+  local verdict, reason, detail, tag, heading, waiting, infoNote = rule.evaluate(item, state)
   local answer = { verdict = verdict, reason = reason, detail = detail, tag = tag, heading = heading,
-                   waitingForPrices = waiting }
+                   waitingForPrices = waiting, infoNote = infoNote }
   -- A quest in your log wants this item now: "needed later" would contradict the quest row.
   if verdict == "yellow" and item.onOpenQuest and type(heading) == "table"
       and heading.title == MakeSpace.Notes.NEEDED_LATER_TITLE then
@@ -1834,7 +1838,8 @@ local function runRule(rule, item, state)
 end
 
 -- The decision for one item, by name: verdict, reason, detail, tag, rule (what
--- decided it), heading, auctionNote, auctionNoteLive and worthLittle.
+-- decided it), heading, auctionNote, auctionNoteLive, worthLittle and infoNote (a line for
+-- the tooltip when there is no verdict).
 -- Your own marks win over every rule: a kept item is silent, a flagged one yellow.
 -- Consumables never get a green (used up in play, so "you don't need this" is never
 -- safe) and some are vendor reagents (water, milk), so only the consumable rules
@@ -1856,7 +1861,7 @@ local function decide(item, state)
   -- A blocked green is dropped and the next rule gets its turn. A yellow is
   -- only a hint, so it waits: a later rule's green (already vetted by Safety)
   -- beats it. Otherwise the first yellow stands.
-  local hint, auctionNote, auctionNoteLive, waiting
+  local hint, auctionNote, auctionNoteLive, waiting, infoNote
   local consumable = isConsumable(item)
   for i = 1, #RULES do
     local rule = RULES[i]
@@ -1867,6 +1872,7 @@ local function decide(item, state)
         return answer
       end
       if answer.waitingForPrices then waiting = true end
+      infoNote = infoNote or answer.infoNote
       if answer.auctionNote and not auctionNote then
         auctionNote, auctionNoteLive = answer.auctionNote, answer.auctionNoteLive
       end
@@ -1880,6 +1886,8 @@ local function decide(item, state)
     end
   end
   hint = hint or {}
+  -- A line with no dot, for an item that says something without being flagged.
+  if not hint.verdict then hint.infoNote = infoNote end
   hint.auctionNote, hint.auctionNoteLive = auctionNote, auctionNoteLive
   hint.waitingForPrices = waiting
   return hint

@@ -4,7 +4,6 @@ MakeSpace = nil
 dofile("src/curves.lua")
 dofile("src/auction.lua")
 dofile("src/scan.lua")
-dofile("src/market.lua")
 
 local DAY = 86400
 local NOW = 100 * DAY
@@ -17,43 +16,6 @@ local function db(scanTime, market)
   }, { time = scanTime, date = "2026-12-08" })
   return store
 end
-
-describe("Scan: the game's pause between full scans", function()
-  it("blocks a new scan for 15 minutes from the ask, once that ask was answered", function()
-    local store = db(NOW)
-    store.scanAskedAt = NOW - 5 * 60
-    assert.are.equal(10 * 60, MakeSpace.Scan.CooldownLeft(store, NOW))
-    assert.is_nil(MakeSpace.Scan.CooldownLeft(store, NOW + 10 * 60))
-    assert.is_nil(MakeSpace.Scan.CooldownLeft(store, NOW + 11 * 60))
-  end)
-
-  it("does not block a new try while the last ask has not been answered", function()
-    local store = db(NOW - 60 * 60)
-    store.scanAskedAt = NOW - 5 * 60 -- asked after the scan that was kept: no answer yet
-    assert.is_nil(MakeSpace.Scan.CooldownLeft(store, NOW))
-    assert.is_nil(MakeSpace.Scan.CooldownLeft({}, NOW))
-    assert.is_nil(MakeSpace.Scan.CooldownLeft(nil, NOW))
-  end)
-
-  it("writes the time as minutes and seconds", function()
-    assert.are.equal("12:05", MakeSpace.Scan.ClockText(725))
-    assert.are.equal("0:09", MakeSpace.Scan.ClockText(9))
-    assert.are.equal("15:00", MakeSpace.Scan.ClockText(900))
-    assert.are.equal("0:00", MakeSpace.Scan.ClockText(-3))
-  end)
-
-  it("gives the time left as the reason a scan cannot start", function()
-    local session = MakeSpace.Scan.Session
-    session.ahOpen, session.house, session.run = true, "Horde", nil
-    local store = db(NOW)
-    store.scanAskedAt = NOW - 3 * 60
-    local why = MakeSpace.Scan.CannotStartBecause("Horde", "eu.PvE", store, NOW)
-    assert.is_truthy(why:find("one full scan every 15 minutes", 1, true))
-    assert.is_truthy(why:find("12:00", 1, true))
-    assert.is_nil(MakeSpace.Scan.CannotStartBecause("Horde", "eu.PvE", store, NOW + 13 * 60))
-    session.ahOpen, session.house = false, "unknown"
-  end)
-end)
 
 describe("Auction: where an item's price comes from", function()
   local function setup(data)
@@ -76,7 +38,7 @@ describe("Auction: where an item's price comes from", function()
   it("reads versioned gear from the scan only, and leaves out what cannot be sold", function()
     setup({ AuctionVariantCeiling = { [20] = { ["12751"] = 900 } } })
     local A = MakeSpace.Auction
-    assert.are.equal("scan", A.PriceSourceOf({ id = 20, bonusKey = "12751", livePrice = 50, liveSource = "auctionator" }))
+    assert.are.equal("scan", A.PriceSourceOf({ id = 20, bonusKey = "12751", versionKey = "12751", livePrice = 50, liveSource = "auctionator" }))
     assert.is_nil(A.PriceSourceOf({ id = 10, isBound = true }))
     MakeSpace.Data = nil
   end)
@@ -143,6 +105,16 @@ describe("Scan: putting the scan in place", function()
     assert.are.equal(NOW - DAY, d.AuctionScanTime)
   end)
 
+  it("does not use a scan made another way, as every scan before 0.9.2 was", function()
+    local old = db(NOW - DAY)
+    old.scans["eu.PvE.Horde"].method = nil
+    local d = data()
+    assert.are.equal(false, MakeSpace.Scan.UseOwnPrices(d, old, "eu.PvE", "Horde", NOW))
+    local _, why = MakeSpace.Scan.Usable(old, "eu.PvE", "Horde", NOW)
+    assert.is_truthy(why:find("older version of Make Space", 1, true))
+    assert.are.equal(true, d.AuctionPricesMissing)
+  end)
+
   it("uses no prices when the scan is too old", function()
     local d = data()
     assert.are.equal(false, MakeSpace.Scan.UseOwnPrices(d, db(NOW - 9 * DAY), "eu.PvE", "Horde", NOW))
@@ -179,7 +151,7 @@ describe("Scan: judging by the own scan", function()
 
   it("reads a version's price as a version", function()
     scanned()
-    local price, source = MakeSpace.Auction.CeilingFor({ id = 20, bonusKey = "12751" })
+    local price, source = MakeSpace.Auction.CeilingFor({ id = 20, bonusKey = "12751", versionKey = "12751" })
     assert.are.equal(900, price)
     assert.are.equal("version", source)
   end)
@@ -213,11 +185,46 @@ describe("Scan: judging by the own scan", function()
     assert.is_nil((MakeSpace.Auction.CeilingFor({ id = 99 })))
   end)
 
-  it("is not padded like a price of unknown origin", function()
-    local own = MakeSpace.Curves.Limit(100, "scan", "other")
-    local unknown = MakeSpace.Curves.Limit(100, "item", "other")
-    assert.is_truthy(own > unknown)
-    assert.are.equal(MakeSpace.Curves.Limit(100, "live", "other"), own)
+  it("reads a lowest price as higher, a version's own price as it is", function()
+    local live = MakeSpace.Curves.Limit(100, "live", "other")
+    assert.are.equal(live, MakeSpace.Curves.Limit(100, "version", "other"))
+    assert.is_truthy(math.abs(live / MakeSpace.Curves.SCAN_PADDING - MakeSpace.Curves.Limit(100, "scan", "other")) < 1e-9)
+  end)
+
+  it("judges nothing by a lowest price far under the vendor price", function()
+    scanned()
+    -- 500 against a vendor price of 100 is fine, 40 against 100 is a bait listing
+    local price, source = MakeSpace.Auction.CeilingFor({ id = 10, sellPrice = 100 })
+    assert.are.equal(500, price)
+    assert.are.equal("scan", source)
+    MakeSpace.Data.AuctionPriceCeiling[10] = 40
+    price, source = MakeSpace.Auction.CeilingFor({ id = 10, sellPrice = 100 })
+    assert.is_nil(price)
+    assert.are.equal("suspect", source)
+    MakeSpace.Data.AuctionPriceCeiling[10] = 50
+    assert.are.equal("scan", select(2, MakeSpace.Auction.CeilingFor({ id = 10, sellPrice = 100 })))
+    -- the same for a version and a lone listing
+    MakeSpace.Data.AuctionVariantCeiling[20]["12751"] = 40
+    assert.are.equal("suspect", select(2, MakeSpace.Auction.CeilingFor({ id = 20, sellPrice = 100, versionKey = "12751" })))
+    MakeSpace.Data.AuctionLone = { [40] = 40 }
+    assert.are.equal("suspect", select(2, MakeSpace.Auction.CeilingFor({ id = 40, sellPrice = 100 })))
+    -- and a green is held back for it, with the reason
+    MakeSpace.Data.AuctionPriceCeiling[10] = 40
+    local reason = MakeSpace.Auction.Blocker({ id = 10, sellPrice = 100 })
+    assert.is_truthy(reason:find("lowball", 1, true))
+  end)
+
+  it("judges a green by its own version's price, whatever another version costs", function()
+    MakeSpace.Data = { AuctionFromScan = true, AuctionPriceCeiling = { [20] = 5000 },
+      AuctionVariantCeiling = { [20] = { cheap = 300, dear = 5000 } } }
+    local item = { id = 20, versionKey = "cheap", sellPrice = 250, classID = 4 }
+    local price, source = MakeSpace.Auction.CeilingFor(item)
+    assert.are.equal(300, price)
+    assert.are.equal("version", source)
+    assert.is_nil(MakeSpace.Auction.Blocker(item))
+    -- its own version being dear is what blocks it
+    item.versionKey = "dear"
+    assert.is_truthy(MakeSpace.Auction.Blocker(item))
   end)
 end)
 
@@ -279,5 +286,107 @@ describe("Scan: how a price from the scan reads in a tooltip", function()
     local note = MakeSpace.Auction.PriceNote({ sellPrice = 10 }, 500, "scan")
     assert.is_truthy(note:find("auction about", 1, true))
     assert.is_truthy(MakeSpace.Auction.PriceNote({ sellPrice = 10 }, 500, "item"):find("auction up to", 1, true))
+  end)
+end)
+
+describe("Auction: versions, lowballs and old readings", function()
+  local A
+  local function setup(data)
+    MakeSpace.Data = data
+    MakeSpace.Verdict = MakeSpace.Verdict or { FormatMoney = tostring }
+    A = MakeSpace.Auction
+  end
+
+  it("knows an item with a random suffix, bonus ids or its own scan prices is versioned", function()
+    setup({ AuctionVariantCeiling = { [20] = { ["25:0"] = 900, ["25:-26"] = 400 } } })
+    assert.is_true(A.IsVersioned({ id = 1, bonusKey = "12744" }))
+    assert.is_true(A.IsVersioned({ id = 1, versionKey = "25:-26" }))
+    assert.is_true(A.IsVersioned({ id = 20 }))
+    assert.is_false(A.IsVersioned({ id = 1, versionKey = "25:0" }))
+    assert.is_false(A.IsVersioned({ id = 1 }))
+    MakeSpace.Data = nil
+  end)
+
+  it("never lets a live price judge a suffix item, even when its link has no bonus ids", function()
+    setup({ AuctionPriceCeiling = {}, AuctionVariantCeiling = { [20] = { ["25:-26"] = 900 } } })
+    local ceiling, source = A.CeilingFor({ id = 20, versionKey = "25:-26", livePrice = 50, sellPrice = 10 })
+    assert.are.equal(900, ceiling)
+    assert.are.equal("version", source)
+    assert.are.equal(10, A.SteadyValue({ id = 21, versionKey = "25:-26", sellPrice = 10, livePrice = 500, liveSteady = true }))
+    MakeSpace.Data = nil
+  end)
+
+  it("calls an item the scan does not list 'none', not 'scan'", function()
+    setup({ AuctionPriceCeiling = {} })
+    local ceiling, source = A.ScanCeilingFor({ id = 5, sellPrice = 10 })
+    assert.is_nil(ceiling)
+    assert.are.equal("none", source)
+    MakeSpace.Data = nil
+  end)
+
+  it("says why a far-lower live price is ignored, and why it is trusted when it is steady", function()
+    setup({ AuctionPriceCeiling = { [10] = 500 } })
+    local price, note = A.LiveCeiling({ id = 10, livePrice = 100 })
+    assert.is_nil(price)
+    assert.is_truthy(note:find("ignored", 1, true))
+    price, note = A.LiveCeiling({ id = 10, livePrice = 100, liveSteady = true })
+    assert.are.equal(100, price)
+    assert.is_truthy(note:find("trusted", 1, true))
+    price, note = A.LiveCeiling({ id = 10, livePrice = 400 })
+    assert.are.equal(400, price)
+    assert.is_nil(note)
+    MakeSpace.Data = nil
+  end)
+
+  it("checks a live price against a lone listing as it does against a scan price", function()
+    setup({ AuctionPriceCeiling = {}, AuctionLone = { [10] = 500 } })
+    local price = A.LiveCeiling({ id = 10, livePrice = 100 })
+    assert.is_nil(price)
+    MakeSpace.Data = nil
+  end)
+
+  it("takes the free live floor of a fresh price, whatever the scan says", function()
+    setup({ AuctionPriceCeiling = { [10] = 500 } })
+    assert.are.equal(100, A.LiveFloor({ id = 10, livePrice = 100 }))
+    assert.is_nil(A.LiveFloor({ id = 10 }))
+    MakeSpace.Data = nil
+  end)
+
+  describe("an old Auctionator reading against the scan", function()
+    local function item() return { id = 10, sellPrice = 100, classID = 15, maxStack = 20, count = 1,
+                                   stalePrice = 100, staleAge = 5 } end
+
+    it("stands in for the scan when it is newer", function()
+      setup({ AuctionPriceCeiling = { [10] = 5000 } })
+      local value = A.SlotValueIfKnown(item(), { priceAgeDays = 6 })
+      assert.is_truthy(value and value < 5000)
+      MakeSpace.Data = nil
+    end)
+
+    it("does not when the scan is as new or newer", function()
+      setup({ AuctionPriceCeiling = { [10] = 5000 } })
+      local value = A.SlotValueIfKnown(item(), { priceAgeDays = 5 })
+      assert.is_truthy(value and value >= 5000)
+      assert.is_truthy(A.SlotValueIfKnown(item(), { priceAgeDays = 1 }) >= 5000)
+      MakeSpace.Data = nil
+    end)
+
+    it("still speaks for an item the scan does not list, whatever the scan's age", function()
+      setup({ AuctionPriceCeiling = { [99] = 5000 } })
+      local value = A.SlotValueIfKnown(item(), { priceAgeDays = 1 })
+      assert.is_truthy(value and value < 5000)
+      MakeSpace.Data = nil
+    end)
+  end)
+end)
+
+describe("Curves: where the padding comes from", function()
+  it("pads every price taken from the scan alike", function()
+    local C = MakeSpace.Curves
+    for _, source in ipairs({ "lone", "overcap" }) do
+      assert.are.equal(C.Uncertainty("scan", "gear"), C.Uncertainty(source, "gear"))
+      assert.are.equal(C.Uncertainty("scan", "stackable"), C.Uncertainty(source, "stackable"))
+    end
+    assert.are.equal(C.SCAN_PADDING, C.Uncertainty("lone", "stackable"))
   end)
 end)

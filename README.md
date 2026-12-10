@@ -53,18 +53,22 @@ Hover an item for the reason. On an item with no dot, the tooltip names the ques
 
 A tradable green loses its dot when the auction pays clearly more than a vendor, and the tooltip says why in one line (`Vendor 5c, auction up to 8s`).
 
+### Crafting materials in several stacks
+
+A crafting material you carry in several stacks gets one verdict, judged on everything you carry of it, and one dot, on its smallest stack. Deleting that stack lights the next. At a vendor every stack keeps its dot.
+
 ### Never a dot
 
 Anything that could still matter: reagents with a recipe use (apart from the hints above), items you can use that are not gear (a figurine that summons a companion), items a quest needs or starts, profession tools, the Hearthstone, soul shards, containers, gems and keys, and ammo your class can use. Gear in an equipment set never gets a green. Consumables get a dot only in the yellow cases above. Items you marked "No dot" never do.
 
 ## Auction prices
 
-Make Space judges what is safe to vendor by what things sell for at the auction house. It has no price data of its own: prices come from Auctionator or TradeSkillMaster when you run them, and from a scan you make yourself. In the auction window the Make Space tab reads every listing, which takes a few minutes because the game sends them in batches, and the result is used for a week. The game allows one full scan every 15 minutes, so the button is gray with the time left until then. For each item a recent Auctionator or TradeSkillMaster price is used first and your scan otherwise, and the tab shows how many of your items are priced from which. Without a recent scan the auction house offers to scan. Later asks again after 3 days, then 7, then every 14, and "Don't ask again" in the offer (or the checkbox on the tab or in the options panel) turns it off.
+Make Space judges what is safe to vendor by what things sell for at the auction house. It has no price data of its own: prices come from Auctionator or TradeSkillMaster when you run them, and from a scan you make yourself. In the auction window the Make Space tab reads the lowest price of every item, which takes about half a minute, and the result is used for a week. You can scan again whenever you like. With Auctionator installed there is no Make Space tab: when Auctionator scans the auction house, Make Space reads the same list, so scan with Auctionator as you always do. When there are no recent prices, one line in chat says so, at most once a day. When your scan is 3 days old, and again at 6, one line at the auction house says so, once each per scan. For each item a recent Auctionator or TradeSkillMaster price is used first and your scan otherwise. Gear that comes in versions ("of the Monkey") is judged by your scan, which has a price for each version; a price from Auctionator or TradeSkillMaster only adds the hint to look at the auction house.
 
 Without a price for a tradable item there is no green on it: it may be worth more than a vendor pays. Items that cannot be auctioned are unaffected.
 
 - **Per market.** A scan is kept per region and ruleset (for example `eu.PvP`) and per house, and is used only in the market it was made in. If your market cannot be told, the scan is not used.
-- **The price used** is the cheap end of the house (25th percentile). Lone cheap listings (a stack dumped at a fraction of the market) and lone high ones are trimmed, and gear with random suffixes (of the Eagle) is priced per version, nearer its pricey end. An item with 10 or more listings is priced from the cheap end as above; with 2 to 9 it is priced by its second cheapest listing, and a single listing is no price (it can only hold a green back when it is dear).
+- **The price used** is the lowest price listed. A hint to auction an item and a green both go by that price, for gear by the price of that very version. Every scanned price is read 30% higher for it. A lowest price under half of what a vendor pays is a bait listing, not a market, and judges nothing. A single listing is no price (it can only hold a green back when it is dear).
 - **Worth a trip** when 95% of the auction price (after the cut) clears the vendor price by a margin that grows smoothly with the vendor price, plus 1s for the trip. Otherwise the green stands.
 - **Enchanters** are never told to vendor green gear, since it can be disenchanted.
 - **Freshness.** A scan older than 7 days is not used at all, so an old scan goes quiet instead of wrong. `/makespace status` shows its age.
@@ -120,13 +124,13 @@ Apart from the price source, which changes whose prices judge an item, a setting
 - **Alt-right-click** an item in your bags: **Default**, **Safe to delete**, **Worth a glance** or **No dot**. Marks are kept account-wide.
 - `/makespace mark green|yellow|none|default [item]`: the same as a command. `[item]` is a shift-clicked link, an ID or a name.
 - `/makespace list`: your marked items.
-- `/makespace scan`: with the auction house open, reads every listing and keeps the prices, and uses them for seven days. Without a recent scan the auction house offers to scan. Later asks again after 3 days, then 7, then every 14, and "Don't ask again" in the offer (or the checkbox on the tab or in the options panel) turns it off.
-- `/makespace offer`: with the auction house open, shows the offer to scan right now, to see how it looks. It does not count as asked.
+- `/makespace scan`: with the auction house open, reads the lowest price of every item (about half a minute) and uses them for seven days. It also works with Auctionator installed, though Auctionator's own scan is read without it.
 - `/makespace summary`: what the dots add up to, for example `9 green (2g 14s at a vendor), 5 yellow`.
 - `/makespace settings`: opens the options panel (Options > AddOns > Make Space), see Settings below.
 - `/makespace prices auctionator|tsm`: which addon's prices come first. The other fills in when the first has nothing, and your own scan only when neither has.
 - `/makespace why [item]`: why an item does or does not get a dot.
 - `/makespace report`: copyable report of your bags, verdicts and setup (everything `status` shows too), for bug reports.
+- `/makespace rows [item]`: at the auction house, what it lists for an item next to the price Make Space stored for each version, for checking a price that looks wrong.
 - `/makespace loot`: what the make-room plan sees (with a loot window open).
 - `/makespace status`, `bank`, `glow`: version and counts, what the bank looks like to Make Space, and a test of the delete glow.
 - `/makespace tiers`: checks the potion and bandage tiers behind `Best for you` against your game.

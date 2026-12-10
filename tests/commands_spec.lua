@@ -415,7 +415,7 @@ describe("Commands: settings", function()
 
   it("lists every setting with its value, for status and the report", function()
     _G.MakeSpaceAccountDB = { settings = { priceSource = "tsm", showYellow = false } }
-    assert.are.equal("priceSource tsm, scanPrompt on, cheapIsSafe on, showYellow off, vendorPulse on, makeRoomPlan on, tooltipVerdict on, tooltipUses on",
+    assert.are.equal("priceSource tsm, cheapIsSafe on, showYellow off, vendorPulse on, makeRoomPlan on, tooltipVerdict on, tooltipUses on",
       MakeSpace.Commands.SettingsText())
     _G.MakeSpaceAccountDB = nil
   end)
@@ -437,5 +437,129 @@ describe("Commands.SummaryLine with yellow dots turned off", function()
       MakeSpace.Commands.SummaryLine({ green = 2, yellow = 5, greenValue = 30 }))
     assert.is_nil(MakeSpace.Commands.SummaryLine({ green = 0, yellow = 5, greenValue = 0 }))
     _G.MakeSpaceAccountDB = nil
+  end)
+end)
+
+describe("Commands.AuctionLines", function()
+  local function lines(item, data)
+    MakeSpace.Data = data
+    MakeSpace.Verdict = MakeSpace.Verdict or {}
+    MakeSpace.Verdict.FormatMoney = MakeSpace.Verdict.FormatMoney or tostring
+    local text = table.concat(MakeSpace.Commands.AuctionLines(item, {}), "\n")
+    MakeSpace.Data = nil
+    return text
+  end
+
+  it("says nothing for an item that cannot be auctioned", function()
+    assert.are.equal("", lines({ id = 1, isBound = true, sellPrice = 10 }, {}))
+  end)
+
+  it("shows the scan's answer, the price judged by, and the limit", function()
+    local text = lines({ id = 1, sellPrice = 100, classID = 15 }, { AuctionPriceCeiling = { [1] = 900 } })
+    assert.is_truthy(text:find("your scan: 900c, the item's lowest price", 1, true))
+    assert.is_truthy(text:find("price judged by: 900c", 1, true))
+    assert.is_truthy(text:find("auction price limit for vendoring", 1, true))
+  end)
+
+  it("shows which version the price is for on gear with versions", function()
+    local data = { AuctionVariantCeiling = { [2] = { ["36:0"] = 400 } }, AuctionPriceCeiling = { [2] = 1200 } }
+    local text = lines({ id = 2, sellPrice = 100, classID = 4, versionKey = "36:0", bonusKey = "12753" }, data)
+    assert.is_truthy(text:find("version 36:0", 1, true))
+    assert.is_truthy(text:find("an item with versions", 1, true))
+    assert.is_truthy(text:find("price judged by: 400c, this version's own lowest price", 1, true))
+  end)
+
+  it("lists every version the scan holds, cheapest first, and marks yours", function()
+    local data = { AuctionVariantCeiling = { [2] = { ["36:0"] = 400, ["36:7"] = 2500, ["36:9"] = 90 } },
+                   AuctionPriceCeiling = { [2] = 2500 } }
+    local text = lines({ id = 2, sellPrice = 100, classID = 4, versionKey = "36:0", bonusKey = "12753" }, data)
+    local list = text:match("versions in your scan[^\n]*")
+    local first, second, third = list:find("36:9", 1, true), list:find("36:0", 1, true), list:find("36:7", 1, true)
+    assert.is_truthy(first and second and third and first < second and second < third)
+    assert.is_truthy(list:find("(yours)", 1, true))
+  end)
+
+  it("says what the scan holds for an item you do not carry, with no version picked", function()
+    local data = { AuctionVariantCeiling = { [2] = { ["36:0"] = 400, ["36:7"] = 2500 } }, AuctionPriceCeiling = { [2] = 2500 } }
+    local text = lines({ id = 2, sellPrice = 100, classID = 4 }, data)
+    assert.is_truthy(text:find("comes in 2 priced versions", 1, true))
+    assert.is_truthy(text:find("36:7", 1, true))
+    assert.is_nil(text:find("(yours)", 1, true))
+  end)
+
+  it("says so when the item is not in the scan", function()
+    local text = lines({ id = 3, sellPrice = 100 }, { AuctionPriceCeiling = {} })
+    assert.is_truthy(text:find("not in your scan", 1, true))
+    assert.is_truthy(text:find("price judged by: nothing, so no green", 1, true))
+  end)
+end)
+
+describe("Commands.CopyLine", function()
+  it("shows where a copy is, its version, the scan and live prices, and its verdict", function()
+    MakeSpace.Data = { AuctionVariantCeiling = { [2] = { ["36:0"] = 400, ["36:7"] = 2500 } },
+                       AuctionPriceCeiling = { [2] = 2500 } }
+    MakeSpace.Verdict = MakeSpace.Verdict or {}
+    MakeSpace.Verdict.FormatMoney = MakeSpace.Verdict.FormatMoney or tostring
+    local item = { id = 2, sellPrice = 100, classID = 4, versionKey = "36:7", bonusKey = "12753", livePrice = 90 }
+    local line = MakeSpace.Commands.CopyLine({ bag = 1, slot = 4, item = item,
+      result = { verdict = "green", reason = "Sells for more at a vendor" } })
+    MakeSpace.Data = nil
+    assert.is_truthy(line:find("bag 1 slot 4", 1, true))
+    assert.is_truthy(line:find("version 36:7", 1, true))
+    assert.is_truthy(line:find("scan 2500c (version)", 1, true))
+    assert.is_truthy(line:find("live 90c", 1, true))
+    assert.is_truthy(line:find("green, Sells for more at a vendor", 1, true))
+  end)
+
+  it("says none for a copy with no scan price, live price or verdict", function()
+    MakeSpace.Data = { AuctionPriceCeiling = {} }
+    local line = MakeSpace.Commands.CopyLine({ bag = 0, slot = 1, item = { id = 9, sellPrice = 5 }, result = {} })
+    MakeSpace.Data = nil
+    assert.is_truthy(line:find("scan none", 1, true))
+    assert.is_truthy(line:find("live none", 1, true))
+    assert.is_truthy(line:find("no dot", 1, true))
+  end)
+end)
+
+describe("Commands.RowLines", function()
+  local function setup()
+    MakeSpace.Verdict = MakeSpace.Verdict or {}
+    MakeSpace.Verdict.FormatMoney = MakeSpace.Verdict.FormatMoney or tostring
+  end
+
+  it("shows each row of the item with its key fields, its price, and what was stored", function()
+    setup()
+    local rows = {
+      { itemKey = { itemID = 5, itemLevel = 21, itemSuffix = 14336 }, minPrice = 5900, totalQuantity = 1 },
+      { itemKey = { itemID = 5, itemLevel = 21, itemSuffix = 14300 }, minPrice = 1999, totalQuantity = 2 },
+      { itemKey = { itemID = 6, itemLevel = 1, itemSuffix = 0 }, minPrice = 10, totalQuantity = 9 },
+    }
+    local text = table.concat(MakeSpace.Commands.RowLines(5, rows, { ["21:14336"] = 800 }, {}), "\n")
+    assert.is_truthy(text:find("2 of 3 browse rows", 1, true))
+    assert.is_truthy(text:find("itemID=5 itemLevel=21 itemSuffix=14336", 1, true))
+    assert.is_truthy(text:find("stored for 21:14336: 800", 1, true))
+    assert.is_truthy(text:find("stored for 21:14300: nothing", 1, true))
+    assert.is_nil(text:find("itemID=6", 1, true))
+  end)
+
+  it("marks rows that share a version key", function()
+    setup()
+    local rows = {
+      { itemKey = { itemID = 5, itemLevel = 21, itemSuffix = 7, other = 1 }, minPrice = 800, totalQuantity = 1 },
+      { itemKey = { itemID = 5, itemLevel = 21, itemSuffix = 7, other = 2 }, minPrice = 5900, totalQuantity = 1 },
+    }
+    local text = table.concat(MakeSpace.Commands.RowLines(5, rows, nil, {}), "\n")
+    assert.is_truthy(text:find("SHARES ITS VERSION KEY", 1, true))
+    assert.is_truthy(text:find("other=2", 1, true))
+  end)
+
+  it("lists the full key of each copy you carry, and says when there is no browse list", function()
+    setup()
+    local text = table.concat(MakeSpace.Commands.RowLines(5, nil, nil,
+      { { bag = 3, slot = 13, key = { itemID = 5, itemLevel = 21, itemSuffix = 14336 } },
+        { bag = 3, slot = 14 } }), "\n")
+    assert.is_truthy(text:find("no browse list", 1, true))
+    assert.is_truthy(text:find("bag 3 slot 13: itemID=5 itemLevel=21 itemSuffix=14336", 1, true))
+    assert.is_truthy(text:find("bag 3 slot 14: the game gave no key", 1, true))
   end)
 end)

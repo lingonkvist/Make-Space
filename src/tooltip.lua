@@ -603,7 +603,7 @@ function MakeSpace.Tooltip.OnTooltipSetItem(tooltip)
       tooltip:Show()
       return
     end
-    result = MakeSpace.Scanner.GetResult(bag, slot)
+    result = (MakeSpace.Scanner.GetTooltipResult or MakeSpace.Scanner.GetResult)(bag, slot)
     -- A stack worth next to nothing is not worth a trip to the vendor: it says delete.
     greenHeading = (result and result.sellable and not result.worthLittle) and BAG_GREEN_VENDOR or BAG_GREEN
   end
@@ -648,6 +648,7 @@ function MakeSpace.Tooltip.OnTooltipSetItem(tooltip)
     -- An item that would have been green but sells for more at auction: say so,
     -- so the missing dot is not a mystery. One row, leaving room for one more.
     if showVerdict and not (result and result.auctionNoteLive) then addPriceNote(tooltip, result) end
+    if showVerdict and result and result.infoNote then addLine(tooltip, result.infoNote, INFO_COLOR) end
     if showUses then renderContextRows(tooltip, itemID, profEntries, questIDs, isVendorReagent) end
   end
 

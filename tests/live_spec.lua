@@ -321,17 +321,6 @@ describe("Live prices: TradeSkillMaster", function()
     end)
   end)
 
-  it("names the sources it found, for /makespace status", function()
-    assert.are.equal(0, #MakeSpace.Live.SourceNames())
-    _G.TSM_API = tsm(1)
-    _G.Auctionator = { API = { v1 = auctionator(1, 0) } }
-    local names = MakeSpace.Live.SourceNames()
-    _G.TSM_API, _G.Auctionator = nil, nil
-    assert.are.equal(2, #names)
-    assert.are.equal("Auctionator", names[1])
-    assert.are.equal("TradeSkillMaster", names[2])
-  end)
-
   it("words the status line with the order, and what each source gives", function()
     assert.are.equal("none found (Auctionator or TradeSkillMaster), using your own scan only",
         MakeSpace.Live.StatusLine())
@@ -377,5 +366,26 @@ describe("Live prices: TradeSkillMaster", function()
     assert.is_truthy(text:find("400", 1, true))
     assert.are.equal("TradeSkillMaster: not found", MakeSpace.Live.DescribeTsm(item, nil))
     assert.is_truthy(MakeSpace.Live.DescribeTsm(item, tsm(nil)):find("no usable price", 1, true))
+  end)
+end)
+
+describe("Live: annotating an item", function()
+  it("puts the price, its age, steadiness, the old price and the source on the item", function()
+    local real = MakeSpace.Live.FreshPrice
+    MakeSpace.Live.FreshPrice = function() return 400, 1, true, nil, nil, "tsm" end
+    local item = { link = "x" }
+    MakeSpace.Live.Annotate(item)
+    MakeSpace.Live.FreshPrice = real
+    assert.are.equal(400, item.livePrice)
+    assert.are.equal(1, item.liveAge)
+    assert.is_true(item.liveSteady)
+    assert.is_nil(item.stalePrice)
+    assert.are.equal("tsm", item.liveSource)
+  end)
+
+  it("leaves TradeSkillMaster out for a suffix item whose link has no bonus ids", function()
+    local tsm = { GetCustomPriceValue = function() return 900 end }
+    assert.is_nil(MakeSpace.Live.ReadTsm({ id = 1234, versionKey = "25:-26" }, tsm))
+    assert.are.equal(900, MakeSpace.Live.ReadTsm({ id = 1234, versionKey = "25:0" }, tsm))
   end)
 end)

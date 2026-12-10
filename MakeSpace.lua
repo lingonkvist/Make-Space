@@ -213,12 +213,11 @@ local function onPlayerLogin(self)
 
   -- Prices come from the player's own scan, kept per market (region and ruleset) and
   -- house. Without a usable one, a tradable item with no live price gets no green.
-  local function read(call, ...)
-    local ok, value = pcall(call, ...)
-    return ok and value or nil
-  end
   -- The player's own scan is the price data while it is fresh (see Scan.UseOwnPrices).
   MakeSpace.Scan.SelectPrices()
+  -- Listen for the game's price lists from now on: one Auctionator (or the Buy tab) asks
+  -- for is read too, so Make Space needs no scanner of its own beside it.
+  MakeSpace.Scan.Watch()
   -- A finished scan changes the prices every verdict reads.
   MakeSpace.Scan.AfterStore = function()
     MakeSpace.Scan.SelectPrices()
@@ -294,6 +293,7 @@ local EVENT_HANDLERS = {
       local faction = UnitFactionGroup and select(1, UnitFactionGroup("npc"))
       MakeSpace.Scan.HouseOpened(faction, UnitExists and UnitExists("npc") or false)
       MakeSpace.ScanUI.HouseOpened()
+      MakeSpace.Scan.MaybeHint()
     end
     noteHouse()
     -- The auctioneer may not be a unit yet on the frame the window opens: look again
@@ -306,7 +306,6 @@ local EVENT_HANDLERS = {
   end,
   AUCTION_HOUSE_CLOSED   = function()
     MakeSpace.Scan.HouseClosed()
-    MakeSpace.ScanUI.HouseClosed()
     auctionPricesChanged()
   end,
   BANKFRAME_CLOSED       = rescanSoon,

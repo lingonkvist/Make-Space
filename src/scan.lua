@@ -1,217 +1,92 @@
 -- MakeSpace: the player's own auction scan.
 --
--- Reads the whole auction house the game hands over (C_AuctionHouse.ReplicateItems)
--- and turns it into the price tables the verdict reads: a ceiling per item,
--- a ceiling per version of random-suffix gear, and the items that sell for more than
--- the cap. It is Make Space's own price source, next to Auctionator and TradeSkillMaster:
--- a scan is stored account-wide per market and house, and used for a week (Usable,
--- UseOwnPrices); older than that it is not used at all. Ten listings in the house you
--- are standing at are the evidence for an item's price.
+-- Reads the lowest price of every item (the browse summary the auction house's own Buy tab
+-- is built from) and turns the rows into the price tables the verdict reads: a ceiling per
+-- item, a price per version of gear, and the items that sell for more than the cap. It is
+-- Make Space's own price source, next to Auctionator and TradeSkillMaster, and it needs no
+-- other addon and no history. The list comes from one of two places: Make Space asks for
+-- it (SendBrowseQuery, about half a minute, repeatable at any time; the game's full list
+-- takes minutes and may be asked for once in 15), or another addon has asked for it, most
+-- likely Auctionator's own scan, and the finished list the game holds is read as it is
+-- (Capture). A scan is stored account-wide per market and house, and used for a week
+-- (Usable, UseOwnPrices); older than that it is not used at all.
+--
+-- What a row says is the lowest price and how many are listed. Gear has one row per item
+-- level and suffix, so a version's row is its own price and what a green goes by; an item
+-- without versions has one row, and a version with no row falls back on the dearest row
+-- (see Auction.ScanCeilingFor), which src/curves.lua pads. A lowest
+-- price can be a lowball, so the padding and the vendor-price check in src/auction.lua
+-- stand between it and a green.
 --
 -- Two parts:
---   NewAccumulator   pure: listings in, tables out
---   NewRun           the scan itself, read a few rows a frame, against a table of
---                    functions (`env`) so tests can stand in for the game
+--   NewAccumulator   pure: rows in, tables out
+--   NewRun           the scan itself, driven by the game's events and every frame, against
+--                    a table of functions (`env`) so tests can stand in for the game
 MakeSpace = MakeSpace or {}
 MakeSpace.Scan = {}
 
--- The trim factors and percentiles below (and outlierFactor in src/curves.lua).
-local MAX_COPPER = 50000         -- an item over this gets no price, only a mention
-local PERCENTILE = 0.25          -- the cheap end: cheap listings sell first
-local VARIANT_PERCENTILE = 0.75  -- a version is judged nearer the pricey end
-local ORDINARY_TRIM_FACTOR = 3
-local COMMODITY_TRIM_FACTOR = 2
-local TRIM_MIN_LISTINGS = 3
-local FULL_LISTINGS = 10         -- from here on, the percentile of the trimmed listings
--- Between 2 and 9 listings the price is the second cheapest (the cheapest may be a
--- lowball); one listing is no price, only a "lone" mark that can hold a green back.
-local MIN_VARIANT_LISTINGS = 2
--- The player's scan also drops listings under a third of the median (see TrimLow).
-local LOW_TRIM_FACTOR = 3
--- Gear comes in versions: weapons and armor.
-local GEAR_CLASSES = { [2] = true, [4] = true }
+local MAX_COPPER = MakeSpace.Auction.PRICE_CAP_COPPER -- an item over this gets no price, only a mention
 
 MakeSpace.Scan.MAX_COPPER = MAX_COPPER
 MakeSpace.Scan.MAX_STORED_SCANS = 8
+-- What a stored scan was made with. A scan made another way (the full list, before 0.9.2)
+-- priced items differently and is not used.
+MakeSpace.Scan.METHOD = "browse"
 
 -- ---------------------------------------------------------------------------
 -- The part that decides.
 
---- Nearest-rank percentile of listings sorted by unit price, counted in units: a
--- listing of 200 counts 200 times.
--- @param sorted table  { {unit price, quantity}, ... } ascending
-function MakeSpace.Scan.WeightedPercentile(sorted, fraction)
-  local total = 0
-  for i = 1, #sorted do total = total + sorted[i][2] end
-  local target = math.max(1, math.ceil(fraction * total))
-  local seen = 0
-  for i = 1, #sorted do
-    seen = seen + sorted[i][2]
-    if seen >= target then return sorted[i][1] end
-  end
-  return sorted[#sorted][1]
-end
-
---- Drop the hopeful listings: those above `factor` times the median (counted in
--- units), so one overpriced listing never moves a price. The cheap end is never
--- touched. With fewer than TRIM_MIN_LISTINGS there is no median worth trusting.
--- @return table kept, number dropped
-function MakeSpace.Scan.TrimOutliers(sorted, factor)
-  if #sorted < TRIM_MIN_LISTINGS then return sorted, 0 end
-  local limit = MakeSpace.Scan.WeightedPercentile(sorted, 0.5) * factor
-  local kept = {}
-  for i = 1, #sorted do
-    if sorted[i][1] <= limit then kept[#kept + 1] = sorted[i] end
-  end
-  return kept, #sorted - #kept
-end
-
---- Drop the dumped listings: those under the median divided by `factor`. A lone seller
--- clearing a stack at a fraction of the market would otherwise set the cheap end of the
--- price, and a price that looks too low is what lets a wrong green stand. Used on the
--- player's own scan, which has no other house to check a cheap listing against.
--- @return table kept, number dropped
-function MakeSpace.Scan.TrimLow(sorted, factor)
-  if #sorted < TRIM_MIN_LISTINGS then return sorted, 0 end
-  -- The median of the listings, not of the units: the dump is a big stack, and counted
-  -- in units it would be the median itself.
-  local limit = sorted[math.ceil(#sorted / 2)][1] / factor
-  local kept = {}
-  for i = 1, #sorted do
-    if sorted[i][1] >= limit then kept[#kept + 1] = sorted[i] end
-  end
-  return kept, #sorted - #kept
-end
-
-local function byPrice(a, b)
-  if a[1] ~= b[1] then return a[1] < b[1] end
-  return a[2] < b[2]
-end
-
--- Flat { unit, quantity, unit, quantity, ... } into sorted pairs.
-local function sortedPairs(flat)
-  local pairsList = {}
-  for i = 1, #flat, 2 do pairsList[#pairsList + 1] = { flat[i], flat[i + 1] } end
-  table.sort(pairsList, byPrice)
-  return pairsList
-end
-
---- Collects listings and works out the tables.
--- @param opts table  maxCopper, isStackable(itemID) -> boolean, lowTrimFactor (see TrimLow;
---   none by default)
+--- Collects rows and works out the tables.
+-- @param opts table  maxCopper
 function MakeSpace.Scan.NewAccumulator(opts)
   opts = opts or {}
   local maxCopper = opts.maxCopper or MAX_COPPER
-  local isStackable = opts.isStackable
-  local items, stacked, versions, unlinked = {}, {}, {}, {}
-  local stats = { listings = 0, noBuyout = 0, bad = 0, trimmed = 0, trimmedLow = 0, noLink = 0, items = 0 }
+  local items = {}
+  local stats = { rows = 0, bad = 0, items = 0 }
   local acc = { stats = stats }
 
-  local function append(list, unit, quantity)
-    local n = #list
-    list[n + 1], list[n + 2] = unit, quantity
-  end
-
-  --- One listing. The buyout is for the whole stack; a listing with none (bid
-  -- only) is not a price anyone can pay now and is not counted.
-  function acc:Add(itemID, count, buyout, versionKey)
-    if type(itemID) ~= "number" or type(count) ~= "number" or count < 1
-        or type(buyout) ~= "number" then
+  --- One row: the lowest price (per unit for stackables) of one version of an item, and how
+  -- many are listed.
+  function acc:Add(itemID, itemLevel, itemSuffix, price, quantity)
+    if type(itemID) ~= "number" or type(price) ~= "number" or price <= 0 then
       stats.bad = stats.bad + 1
       return
     end
-    if buyout <= 0 then
-      stats.noBuyout = stats.noBuyout + 1
-      return
-    end
-    local unit = math.floor(buyout / count)
-    stats.listings = stats.listings + 1
+    stats.rows = stats.rows + 1
     local list = items[itemID]
     if not list then list = {}; items[itemID] = list end
-    append(list, unit, count)
-    if count > 1 then stacked[itemID] = true end
-    if versionKey then
-      local byKey = versions[itemID]
-      if not byKey then byKey = {}; versions[itemID] = byKey end
-      local versionList = byKey[versionKey]
-      if not versionList then versionList = {}; byKey[versionKey] = versionList end
-      append(versionList, unit, count)
-    end
-  end
-
-  --- A piece of gear whose link never loaded: it counts towards the item's price, and
-  -- marks the item as one whose versions are not all known.
-  function acc:AddUnlinked(itemID, count, buyout)
-    local before = stats.listings
-    acc:Add(itemID, count, buyout, nil)
-    if stats.listings > before then
-      unlinked[itemID] = true
-      stats.noLink = stats.noLink + 1
-    end
+    list[#list + 1] = { key = MakeSpace.Auction.VersionKey(itemLevel, itemSuffix), price = price,
+                        quantity = tonumber(quantity) or 1 }
   end
 
   function acc:Finish()
     local ceiling, aboveCap, variant, lone = {}, {}, {}, {}
-    for itemID, flat in pairs(items) do
-      local listings = #flat / 2
-      if listings >= 2 and listings < FULL_LISTINGS then
-        -- Few listings: the second cheapest, not the cheapest, in case it is a lowball.
-        local price = sortedPairs(flat)[2][1]
-        if price <= maxCopper then
-          ceiling[itemID] = price
-          stats.items = stats.items + 1
-        else
-          aboveCap[itemID] = true
-        end
-      elseif listings == 1 then
-        -- One listing says what one seller asks, nothing more: it may only keep a green
-        -- away (a gear version is not judged by it, see below).
-        if flat[1] <= maxCopper then lone[itemID] = flat[1] else aboveCap[itemID] = true end
-      elseif listings >= FULL_LISTINGS then
-        local stackable = stacked[itemID] or (isStackable and isStackable(itemID)) or false
-        local factor = stackable and COMMODITY_TRIM_FACTOR or ORDINARY_TRIM_FACTOR
-        -- The dump goes first: counted in units it would also be the median the
-        -- hopeful listings are measured against.
-        local sorted, droppedLow = sortedPairs(flat), 0
-        if opts.lowTrimFactor then
-          sorted, droppedLow = MakeSpace.Scan.TrimLow(sorted, opts.lowTrimFactor)
-          stats.trimmedLow = stats.trimmedLow + droppedLow
-        end
-        local kept, dropped = MakeSpace.Scan.TrimOutliers(sorted, factor)
-        stats.trimmed = stats.trimmed + dropped
-        local price = MakeSpace.Scan.WeightedPercentile(kept, PERCENTILE)
-        if price <= maxCopper then
-          ceiling[itemID] = price
-          stats.items = stats.items + 1
-        else
-          aboveCap[itemID] = true
-        end
+    for itemID, rows in pairs(items) do
+      local dearest, listed = 0, 0
+      for _, row in ipairs(rows) do
+        if row.price > dearest then dearest = row.price end
+        listed = listed + row.quantity
       end
-    end
-    -- An item that has versions always gets an entry, empty if no version had
-    -- enough listings: "has an entry, none for my version" means "unknown
-    -- version, say nothing", so a rare expensive version never borrows the
-    -- cheap item's price. A version over the cap is kept for an item with a price
-    -- (it blocks a green) and dropped otherwise (nothing to block).
-    for itemID, byKey in pairs(versions) do
-      local entry = {}
-      for key, flat in pairs(byKey) do
-        if #flat / 2 >= MIN_VARIANT_LISTINGS then
-          local kept = MakeSpace.Scan.TrimOutliers(sortedPairs(flat), ORDINARY_TRIM_FACTOR)
-          local price = MakeSpace.Scan.WeightedPercentile(kept, VARIANT_PERCENTILE)
-          if price <= maxCopper or ceiling[itemID] then entry[key] = price end
-        end
+      if dearest > maxCopper then
+        aboveCap[itemID] = true
+      elseif listed < 2 then
+        -- One unit says what one seller asks, nothing more: it may only keep a green away.
+        -- (The browse list counts units, not listings, so one seller's stack is not "lone".)
+        lone[itemID] = dearest
+      else
+        ceiling[itemID] = dearest
+        stats.items = stats.items + 1
       end
-      if next(entry) or ceiling[itemID] then variant[itemID] = entry end
-    end
-    -- Gear with listings of unknown version: an empty entry at least, so the version in
-    -- a bag is never priced as the item.
-    for itemID in pairs(unlinked) do
-      if ceiling[itemID] and not variant[itemID] then variant[itemID] = {} end
-    end
-    -- Gear is priced by version, so one listing of a version says nothing about another.
-    for itemID in pairs(lone) do
-      if versions[itemID] or unlinked[itemID] then lone[itemID] = nil end
+      -- An item with several versions gets a price for each. A version over the cap has none:
+      -- "has an entry, none for my version" reads as "unknown version, say nothing", so a
+      -- rare expensive version never borrows the cheap one's price.
+      if #rows >= 2 then
+        local entry = {}
+        for _, row in ipairs(rows) do
+          if row.price <= maxCopper then entry[row.key] = row.price end
+        end
+        variant[itemID] = entry
+      end
     end
     return { Ceiling = ceiling, Variant = variant, AboveCap = aboveCap, Lone = lone, stats = stats }
   end
@@ -239,6 +114,19 @@ end
 --- Is this the player's own side's house, the only one a scan is offered at?
 function MakeSpace.Scan.IsOwnHouse(house, playerFaction)
   return (house == "Alliance" or house == "Horde") and house == playerFaction
+end
+
+-- GetCurrentRegion() returns these for the regions Forever runs in.
+local REGION_BY_ID = { [1] = "us", [3] = "eu" }
+
+--- The region from a realm name such as "CAMWOWEU4Realm2PvP" when the game gives one, else
+-- from the region id it reports. nil when neither says us or eu.
+function MakeSpace.Scan.RegionOf(realmName, regionID)
+  if type(realmName) == "string" then
+    local code = realmName:upper():match("WOW(%u%u)")
+    if code == "US" or code == "EU" then return code:lower() end
+  end
+  return REGION_BY_ID[regionID]
 end
 
 --- Forever has no realms: a market is a region and a ruleset (GetRealmName has been
@@ -287,7 +175,7 @@ function MakeSpace.Scan.Store(db, market, house, result, meta)
     market = market, house = house,
     time = meta and meta.time, date = meta and meta.date,
     Ceiling = result.Ceiling, Variant = result.Variant, AboveCap = result.AboveCap,
-    Lone = result.Lone, stats = result.stats, Rows = result.Rows,
+    Lone = result.Lone, stats = result.stats, Rows = result.Rows, method = MakeSpace.Scan.METHOD,
   }
   local count = 0
   for _ in pairs(db.scans) do count = count + 1 end
@@ -318,6 +206,9 @@ function MakeSpace.Scan.Usable(db, market, faction, nowSeconds)
   end
   local scan = MakeSpace.Scan.Stored(db, market, faction)
   if not scan or type(scan.Ceiling) ~= "table" then return nil, "no scan yet" end
+  if scan.method ~= MakeSpace.Scan.METHOD then
+    return nil, "the scan is from an older version of Make Space and priced items differently"
+  end
   if type(scan.time) ~= "number" or type(nowSeconds) ~= "number" then
     return nil, "the scan has no time"
   end
@@ -352,53 +243,74 @@ function MakeSpace.Scan.UseOwnPrices(data, db, market, faction, nowSeconds)
 end
 
 -- ---------------------------------------------------------------------------
--- When to offer a scan. The offer must not nag: it is for a player with no fresh scan in
--- use (whether Auctionator or TSM is installed does not matter: the scan reads the whole
--- house, which no price addon does). Each "Later" waits longer (3 days, then 7, then 14 and
--- every 14 after that), and it is only ever shown on a visit to the auction house.
+-- The hint. A player who runs Auctionator gets no tab from Make Space: its scan is read as
+-- it is made (see Capture). When no recent list has been read, one line in chat says so, at
+-- most once a day, at the auction house. Nothing else asks for anything.
 
-MakeSpace.Scan.PROMPT_SNOOZE_DAYS = { 3, 7, 14 }
-local PROMPT_MIN_SECONDS = 20 * 3600
+local HINT_MIN_SECONDS = 20 * 3600
+MakeSpace.Scan.HINT_TEXT = "Make Space has no recent prices from this auction house yet."
+    .. " Scan with Auctionator and Make Space reads the list too."
 
---- Should the offer show now?
--- @param db table  the account saved variables (the offer's state is kept in db.scanPrompt)
--- @param ctx table  enabled, ownHouse, knownMarket,
+--- Should the hint show now?
+-- @param db table  the account saved variables (the time of the last hint is db.scanHintAt)
+-- @param ctx table  auctionator (it is installed), ownHouse, knownMarket,
 --   usable (a fresh scan is in use), running (a scan is running now)
 -- @return boolean, string|nil why not
-function MakeSpace.Scan.ShouldPrompt(db, ctx, nowSeconds)
-  if not ctx.enabled then return false, "switched off in the options" end
-  if ctx.open == false then return false, "the auction house is not open" end
+function MakeSpace.Scan.ShouldHint(db, ctx, nowSeconds)
+  if not ctx.auctionator then return false, "Auctionator is not installed" end
   if not ctx.ownHouse then return false, "a scan cannot be used from this auction house" end
-  if ctx.running then return false, "a scan is running" end
   if not ctx.knownMarket then return false, "the region or ruleset is not known" end
+  if ctx.running then return false, "a scan is running" end
   if ctx.usable then return false, "a fresh scan is in use" end
-  local state = db and db.scanPrompt or {}
-  if state.snoozeUntil and nowSeconds < state.snoozeUntil then return false, "snoozed" end
-  if state.lastShown and nowSeconds - state.lastShown < PROMPT_MIN_SECONDS then
-    return false, "already asked today"
+  local last = db and tonumber(db.scanHintAt)
+  if last and nowSeconds >= last and nowSeconds - last < HINT_MIN_SECONDS then
+    return false, "already said today"
   end
   return true
 end
 
-local function promptState(db)
-  db.scanPrompt = db.scanPrompt or {}
-  return db.scanPrompt
+--- The hint was shown.
+function MakeSpace.Scan.HintShown(db, nowSeconds) db.scanHintAt = nowSeconds end
+
+-- The age nudge: a scan is used for seven days, and a line in chat at the auction house says
+-- when it is 3 days old and again at 6, once each per scan, while there is still time to act.
+local NUDGE_DAYS = { 3, 6 }
+MakeSpace.Scan.NUDGE_DAYS = NUDGE_DAYS
+
+--- Which nudge is due, if any. Only the latest threshold reached counts, so a player who first
+-- comes back on day 6 hears the day-6 line and not both.
+-- @param db table  the account saved variables (db.scanNudge = { time, days } for the last one said)
+-- @param ctx table  ownHouse, knownMarket, running, scanTime and ageDays of the scan in use (nil when
+--   none is in use: the hint covers that)
+-- @return number|nil the threshold in days
+function MakeSpace.Scan.AgeNudge(db, ctx)
+  if not (ctx.ownHouse and ctx.knownMarket) or ctx.running then return nil end
+  if type(ctx.scanTime) ~= "number" or type(ctx.ageDays) ~= "number" then return nil end
+  local due
+  for _, threshold in ipairs(NUDGE_DAYS) do
+    if ctx.ageDays >= threshold then due = threshold end
+  end
+  if not due then return nil end
+  local said = db and db.scanNudge
+  if said and said.time == ctx.scanTime and (tonumber(said.days) or 0) >= due then return nil end
+  return due
 end
 
---- The offer was shown.
-function MakeSpace.Scan.PromptShown(db, nowSeconds) promptState(db).lastShown = nowSeconds end
-
---- "Later", or the offer was closed another way: the next offer waits, longer each time.
-function MakeSpace.Scan.PromptLater(db, nowSeconds)
-  local state = promptState(db)
-  local laters = (state.laters or 0) + 1
-  local steps = MakeSpace.Scan.PROMPT_SNOOZE_DAYS
-  state.snoozeUntil = nowSeconds + steps[math.min(laters, #steps)] * 86400
-  state.laters = laters
+--- The nudge was shown for this scan.
+function MakeSpace.Scan.NudgeShown(db, scanTime, threshold)
+  db.scanNudge = { time = scanTime, days = threshold }
 end
 
---- A scan was kept: the next time prices are missing starts afresh.
-function MakeSpace.Scan.PromptReset(db) db.scanPrompt = nil end
+--- The nudge line: how old the prices are, what that costs, and how to scan.
+function MakeSpace.Scan.NudgeText(ageDays, withAuctionator)
+  local left = MakeSpace.Scan.MAX_AGE_DAYS - ageDays
+  local how = withAuctionator and "Scan with Auctionator and Make Space reads the list too."
+      or "Scan from the Make Space tab, or with /makespace scan."
+  local cost = left <= 1
+      and "They stop being used after " .. MakeSpace.Scan.MAX_AGE_DAYS .. " days."
+      or "A fresh scan keeps the verdicts accurate."
+  return "Make Space prices are " .. ageDays .. " days old. " .. cost .. " " .. how
+end
 
 --- The /makespace status line.
 function MakeSpace.Scan.StatusLine(db, market, faction, nowSeconds)
@@ -421,77 +333,55 @@ end
 -- ---------------------------------------------------------------------------
 -- The scan itself.
 
--- Seconds to wait for the game's first batch of listings before giving up. The game builds
--- the list on its own schedule (minutes on a busy realm), allows one full scan every 15
--- minutes shared by every addon, and says nothing when it refuses.
-local ANSWER_TIMEOUT_SECONDS = 600
--- The game's pause between two full scans, which starts when the scan is asked for.
-local THROTTLE_SECONDS = 900
+-- Seconds to wait for the game's first rows before giving up.
+local ANSWER_TIMEOUT_SECONDS = 60
 -- A request made while the game says it is busy waits for it to be ready, but not longer
--- than this. The request is made once: asking again while the game is still working on
--- the first only makes it start over.
+-- than this.
 local READY_WAIT_SECONDS = 10
--- While it waits, a line goes into the trace this often.
-local STILL_WAITING_EVERY_SECONDS = 15
--- The game sends the list in batches of about a thousand listings, a third of a second
--- apart. Without its event, the list is complete once its length has held for this many
--- seconds.
-local SETTLE_SECONDS = 10
-local SETTLE_TOTAL_SECONDS = 600
-local GROWTH_TRACE_LINES = 12
--- Once the game has sent its event, a list that has held for this many seconds is complete
--- (a first scan got one event, after the last of 386,894 listings; the game may send it
--- again for each item it caches, which says nothing about the list).
-local SETTLE_AFTER_EVENT_SECONDS = 3
--- Rows are read while the list is still arriving, with a smaller share of each frame.
-local RECEIVING_FRAME_BUDGET_MS = 4
--- The bar: this much of it is for receiving, which is most of the time; reading the rest
--- and linking take the remainder. How many listings to expect when no earlier scan says.
+-- The game sends the rows in pages of about 500 and the next page is asked for when one
+-- arrives. A page that does not come is asked for again after this long, and the scan gives
+-- up when nothing has arrived for STALL_SECONDS.
+local RE_ASK_SECONDS = 3
+local STALL_SECONDS = 30
+-- While receiving, how many rows have arrived is looked at this often (for the bar). Reading
+-- the whole list is the costly way to count, so it is done at most every RESYNC_SECONDS;
+-- in between the pages the game announces are added up (see OnResults).
+local POLL_SECONDS = 1
+local RESYNC_SECONDS = 10
+-- How many rows to expect when no earlier scan says.
+local DEFAULT_EXPECTED_ROWS = 25000
+-- The bar: this much of it is for receiving, the rest for reading.
 local RECEIVE_SHARE = 0.85
-local LINKING_PROGRESS = 0.97
-local DEFAULT_EXPECTED_ROWS = 400000
--- The game delivers about 2000 rows a frame at most, and a frame has to stay smooth.
-local MAX_ROWS_PER_TICK = 2000
+-- A list another addon asked for is taken only when it is at least this long: a short one
+-- is a search, not the auction house.
+local MIN_CAPTURE_ROWS = 500
+-- A frame has to stay smooth.
+local MAX_ROWS_PER_TICK = 3000
 local FRAME_BUDGET_MS = 8
 
--- Gear is priced per version, and the version is in the item link, which the game only
--- has once it has loaded the item. Rows without a link are set aside, the game is
--- asked to load them, and they are tried again after a short wait.
-local LINK_WAIT_SECONDS = 2
-MakeSpace.Scan.MAX_LINK_ROUNDS = 4
+local NO_ANSWER = "The game did not send any prices in a minute. Close the auction house, open it again and try again."
+local STALLED = "The game stopped sending prices. Try again."
+local REPLACED = "Something else asked the auction house for a list while the scan was running. Try again."
 
-local NO_ANSWER = "The game did not send the listings in ten minutes. It allows one full scan every"
-    .. " 15 minutes, shared with other addons, so wait a little and try again."
-
---- A scan, driven by Request, OnReplicate (the game's answer) and Tick (every frame).
--- @param env table  replicate(), count(), row(i) -> itemID, count, buyout,
---   link(i), classOf(itemID), stackable(itemID), now() seconds, clock() ms,
---   maxRowsPerTick (optional)
+--- A scan, driven by Request, OnResults (the game's event) and Tick (every frame).
+-- @param env table  send() asks the game for the prices, read() -> the rows it holds (each
+--   { itemKey = { itemID, itemLevel, itemSuffix }, minPrice, totalQuantity }), more() ->
+--   true while rows are still to come, requestMore(), ready() (optional), now() seconds,
+--   clock() ms, maxRowsPerTick (optional)
 function MakeSpace.Scan.NewRun(env)
-  local run = { state = "idle", message = nil, ticks = 0, rounds = 0 }
-  local classes = {}
-  local acc, index, lastCount, stable, startedAt, sentAt, lastNoted, sentCount
-  local events, settleStartedAt, growthLines = 0, nil, 0
-  -- What happened and when, for the report: the next failure explains itself.
+  local run = { state = "idle", message = nil, ticks = 0 }
+  local startedAt, sentAt, lastGrowthAt, lastAskedAt, lastPollAt, lastCount
+  local rows, index, acc
+  local known, lastReadAt -- rows the game holds, counted from its events between real reads
   run.trace = {}
   local function trace(text)
     local at = startedAt and env.now() - startedAt or 0
     run.trace[#run.trace + 1] = string.format("%+.1fs %s", at, text)
   end
-  -- Gear rows whose link was not there: index, item, count, buyout, four numbers each.
-  local pending, nextPending, linkPhase, linkStartedAt, pendingIndex, resolved
-  local requestedLoad = {}
-
-  -- Rows are read as they arrive, so the reader is set up when the first ones do.
-  local function beginReading()
-    index, pending, requestedLoad = 1, {}, {}
-    acc = MakeSpace.Scan.NewAccumulator({ maxCopper = MAX_COPPER, isStackable = env.stackable,
-                                          lowTrimFactor = LOW_TRIM_FACTOR })
-  end
 
   local function fail(message)
     run.state, run.message = "failed", message
-    if run.trace then run.trace[#run.trace + 1] = "failed: " .. message end
+    trace("failed: " .. message)
   end
 
   -- Is the game able to take a request now? Without a way to ask, it is.
@@ -501,263 +391,160 @@ function MakeSpace.Scan.NewRun(env)
     return not ok or answer ~= false
   end
 
-  -- The request itself. False (and the run has failed) when the game refuses to take it.
   local function send()
     sentAt = env.now()
-    local counted, count = pcall(env.count)
-    sentCount = counted and tonumber(count) or 0
     trace("asked the game")
-    if env.noteAsked and env.wall then pcall(env.noteAsked, env.wall()) end
-    if not pcall(env.replicate) then
+    if not pcall(env.send) then
       fail("The auction house would not start a scan.")
       return false
     end
     return true
   end
 
-  --- Ask the game for the whole list. False (and a reason) when a scan is running.
+  local function isRunning()
+    return run.state == "waiting" or run.state == "receiving" or run.state == "reading"
+  end
+
+  --- Ask the game for the prices. False (and a reason) when a scan is running.
   function run:Request()
-    if run.state == "waiting" or run.state == "settling" or run.state == "reading" or run.state == "linking" then
-      return false, "a scan is already running"
-    end
-    run.state, run.message, run.result, run.total, run.ticks, run.rounds = "waiting", nil, nil, nil, 0, 0
-    pending = {}
-    startedAt, sentAt, lastNoted = env.now(), nil, 0
+    if isRunning() then return false, "a scan is already running" end
+    run.state, run.message, run.result, run.total, run.ticks = "waiting", nil, nil, nil, 0
+    startedAt, sentAt, lastCount, rows, index = env.now(), nil, 0, nil, 1
+    lastGrowthAt, lastAskedAt, lastPollAt = startedAt, startedAt, startedAt
+    known, lastReadAt = nil, nil
     run.trace = {}
-    events, settleStartedAt, growthLines = 0, nil, 0
     trace("scan requested (game ready: " .. tostring(ready()) .. ")")
-    -- The game starts its 15 minute pause when a scan is asked for, and ignores a second
-    -- ask inside it. So inside it, take the list the game already holds, or keep waiting
-    -- for the answer to the earlier ask.
-    local wall = env.wall and env.wall()
-    local askedAt = env.askedAt and env.askedAt()
-    if wall and askedAt and wall >= askedAt and wall - askedAt < THROTTLE_SECONDS then
-      local minutes = math.floor((wall - askedAt) / 60)
-      local counted, held = pcall(env.count)
-      held = counted and tonumber(held) or 0
-      sentAt, sentCount = env.now(), held
-      if held > 0 then
-        trace("using the list the game holds from the scan asked " .. minutes .. " min ago")
-        run.state, lastCount, stable, settleStartedAt = "settling", held, env.now(), env.now()
-        beginReading()
-      else
-        trace("the game was asked " .. minutes .. " min ago, which still counts: waiting for that answer")
-      end
-      return true
-    end
     if ready() and not send() then return false, run.message end
     return true
-  end
-
-  -- The first batch of listings is there: from now on the scan waits for the list to
-  -- be complete.
-  local function answered()
-    run.state = "settling"
-    lastCount, stable, settleStartedAt = env.count() or 0, env.now(), env.now()
-    beginReading()
-    trace("the list holds " .. lastCount)
-  end
-
-  --- The game's REPLICATE_ITEM_LIST_UPDATE. It fires again for each item the game
-  -- caches afterwards, so only the first one after a request counts.
-  function run:OnReplicate()
-    events = events + 1
-    if events == 1 then trace("game answered (state " .. run.state .. ")") end
-    if run.state == "waiting" then answered() end
-  end
-
-  -- The list is complete: what is left of it is read, then the rows without a link.
-  local function startReading(total)
-    run.state, run.total = "reading", total
   end
 
   local function finish()
     run.result = acc:Finish()
     run.result.Rows = run.total
     run.state = "done"
-    run.message = run.result.stats.items .. " items priced from " .. run.result.stats.listings .. " listings"
     local st = run.result.stats
-    trace(string.format("done: %d of %d rows used, %d without buyout, %d unreadable, %d trimmed, %d without a link",
-        st.listings, run.total or 0, st.noBuyout or 0, st.bad or 0,
-        (st.trimmed or 0) + (st.trimmedLow or 0), st.noLink or 0))
+    run.message = st.items .. " items priced from " .. st.rows .. " rows"
+    trace(string.format("done: %d rows used, %d unreadable", st.rows, st.bad or 0))
   end
 
-  local function classOf(itemID)
-    local class = classes[itemID]
-    if class == nil then
-      class = env.classOf(itemID) or false
-      classes[itemID] = class
-    end
-    return class
-  end
-
-  -- Up to the frame's limits, call `step(position)` for position = from .. last.
-  -- @return number the next position
-  local function chunk(from, last, step, budgetMs)
-    local limit = env.maxRowsPerTick or MAX_ROWS_PER_TICK
-    local budget = budgetMs or FRAME_BUDGET_MS
-    local started = env.clock()
-    local done, position = 0, from
-    while position <= last and done < limit and (done == 0 or env.clock() - started < budget) do
-      step(position)
-      position, done = position + 1, done + 1
-    end
-    return position
-  end
-
-  local function readRow(i)
-    local itemID, count, buyout = env.row(i)
-    if itemID and buyout and buyout > 0 and GEAR_CLASSES[classOf(itemID)] then
-      local key = MakeSpace.Auction.BonusKey(env.link(i))
-      if not key then
-        local n = #pending
-        pending[n + 1], pending[n + 2], pending[n + 3], pending[n + 4] = i, itemID, count, buyout
-        -- Ask for the item now: by the time the list is complete, the link is usually there.
-        if env.request and not requestedLoad[itemID] then
-          requestedLoad[itemID] = true
-          pcall(env.request, itemID)
-        end
-        return
-      end
-      acc:Add(itemID, count, buyout, key)
+  -- The game holds every row: they are read next, a few thousand a frame.
+  local function startReading(minimum)
+    rows = env.read()
+    run.total = type(rows) == "table" and #rows or 0
+    if run.total == 0 then fail("The auction house returned no prices.") return end
+    if run.total < (minimum or 1) then
+      fail("The list is too short to be the whole auction house (" .. run.total .. " rows).")
       return
     end
-    acc:Add(itemID, count, buyout, nil)
+    run.state, index = "reading", 1
+    acc = MakeSpace.Scan.NewAccumulator({ maxCopper = MAX_COPPER })
+    trace("reading " .. run.total .. " rows")
   end
 
-  local function readRows()
-    index = chunk(index, run.total, readRow)
-    if index <= run.total then return end
-    if #pending == 0 then finish() return end
-    run.state, linkPhase = "linking", "request"
+  --- The game holds a complete list that another addon asked for: read it as it is.
+  function run:Capture()
+    run.state, run.message, run.result, run.total, run.ticks, run.passive = "waiting", nil, nil, nil, 0, true
+    startedAt, sentAt, lastCount = env.now(), env.now(), 0
+    lastGrowthAt, lastAskedAt, lastPollAt = startedAt, startedAt, startedAt
+    run.trace = {}
+    trace("took the list another addon asked for")
+    startReading(MIN_CAPTURE_ROWS)
   end
 
-  -- Ask the game to load every item that is missing a link, once per round.
-  local function requestLinks()
-    if env.request then
-      local seen = {}
-      for j = 1, #pending, 4 do
-        local itemID = pending[j + 1]
-        if not seen[itemID] then
-          seen[itemID] = true
-          pcall(env.request, itemID)
-        end
-      end
-    end
-    linkStartedAt, linkPhase = env.now(), "wait"
+  local function count()
+    local ok, current = pcall(env.read)
+    return ok and type(current) == "table" and #current or 0
   end
 
-  local function endLinkRound()
-    run.rounds = run.rounds + 1
-    local left = #nextPending / 4
-    pending = nextPending
-    if left == 0 then finish() return end
-    if resolved == 0 or run.rounds >= MakeSpace.Scan.MAX_LINK_ROUNDS then
-      -- Give up: these still count towards the item's price, but not towards any version.
-      for j = 1, #pending, 4 do
-        acc:AddUnlinked(pending[j + 1], pending[j + 2], pending[j + 3])
-      end
-      pending = {}
-      finish()
+  -- An update from the game (or a page that never came): ask for the next page, or start
+  -- reading once the last one is in.
+  local function next_page()
+    local more = env.more()
+    if more == nil then fail("This game cannot tell when the prices are all in.") return end
+    lastAskedAt = env.now()
+    if more then pcall(env.requestMore) else startReading() end
+  end
+
+  --- The game's AUCTION_HOUSE_BROWSE_RESULTS_UPDATED or _ADDED. Updates before the scan asked
+  -- for anything are another addon's.
+  -- @param added table|nil  the rows an _ADDED event brings; counted instead of reading the list
+  function run:OnResults(added)
+    if not sentAt then return end
+    if run.state == "waiting" then
+      run.state = "receiving"
+      trace("the first rows arrived")
+    elseif run.state ~= "receiving" then
       return
     end
-    linkPhase = "request"
-  end
-
-  local function retryRows()
-    if linkPhase == "request" then
-      requestLinks()
-    elseif linkPhase == "wait" then
-      if env.now() - linkStartedAt >= LINK_WAIT_SECONDS then
-        linkPhase, pendingIndex, resolved, nextPending = "process", 1, 0, {}
-      end
+    lastGrowthAt = env.now()
+    -- A page that names its rows adds to what is known; any other update means the list may
+    -- have been replaced, so the next look reads it.
+    if type(added) == "table" and known then
+      known = known + #added
+      lastCount = known
     else
-      local count = #pending / 4
-      pendingIndex = chunk(pendingIndex, count, function(entry)
-        local j = (entry - 1) * 4
-        local key = MakeSpace.Auction.BonusKey(env.link(pending[j + 1]))
-        if key then
-          acc:Add(pending[j + 2], pending[j + 3], pending[j + 4], key)
-          resolved = resolved + 1
-        else
-          local n = #nextPending
-          nextPending[n + 1], nextPending[n + 2], nextPending[n + 3], nextPending[n + 4] =
-              pending[j + 1], pending[j + 2], pending[j + 3], pending[j + 4]
-        end
-      end)
-      if pendingIndex > count then endLinkRound() end
+      known = nil
     end
+    next_page()
   end
 
   --- Called every frame while a scan runs.
   function run:Tick()
+    local now = env.now()
     if run.state == "waiting" then
-      local now = env.now()
-      if now - startedAt > ANSWER_TIMEOUT_SECONDS then
-        fail(NO_ANSWER)
-      elseif not sentAt then
+      if not sentAt then
         if ready() or now - startedAt >= READY_WAIT_SECONDS then send() end
-      else
-        -- The listings count as the answer when they show up, event or not: the game
-        -- sends its event on its own schedule, and the list is what the scan needs.
-        local counted, count = pcall(env.count)
-        if counted and (tonumber(count) or 0) > 0 and tonumber(count) ~= sentCount then
-          trace("listings appeared before the game's event")
-          answered()
-        elseif now - startedAt - lastNoted >= STILL_WAITING_EVERY_SECONDS then
-          lastNoted = lastNoted + STILL_WAITING_EVERY_SECONDS
-          trace("still waiting")
-        end
+      elseif now - sentAt > ANSWER_TIMEOUT_SECONDS then
+        fail(NO_ANSWER)
       end
-    elseif run.state == "settling" then
-      local count = env.count() or 0
-      local now = env.now()
-      if count ~= lastCount then
-        lastCount, stable = count, now
-        growthLines = growthLines + 1
-        if growthLines <= GROWTH_TRACE_LINES then trace("the list grew to " .. count) end
-      end
-      -- What has arrived is read now, so little is left to do once the list is complete.
-      if index <= count then index = chunk(index, count, readRow, RECEIVING_FRAME_BUDGET_MS) end
-      local quiet = now - stable
-      local complete = quiet >= (events > 0 and SETTLE_AFTER_EVENT_SECONDS or SETTLE_SECONDS)
-      if complete or now - settleStartedAt >= SETTLE_TOTAL_SECONDS then
-        if count == 0 then
-          fail("The auction house returned no listings.")
-        else
-          trace(string.format("reading %d listings (%d game events, the list last grew at %+.1fs)",
-              count, events, stable - startedAt))
-          startReading(count)
+    elseif run.state == "receiving" then
+      if now - lastGrowthAt > STALL_SECONDS then
+        fail(STALLED)
+      elseif now - lastAskedAt >= RE_ASK_SECONDS then
+        next_page() -- an update was missed
+      elseif now - lastPollAt >= POLL_SECONDS then
+        lastPollAt = now
+        local held = known
+        if not held or now - (lastReadAt or 0) >= RESYNC_SECONDS then
+          held, lastReadAt = count(), now
         end
+        if held < lastCount then fail(REPLACED) else lastCount, known = held, held end
       end
     elseif run.state == "reading" then
       run.ticks = run.ticks + 1
-      readRows()
-    elseif run.state == "linking" then
-      run.ticks = run.ticks + 1
-      retryRows()
+      local limit = env.maxRowsPerTick or MAX_ROWS_PER_TICK
+      local started, done = env.clock(), 0
+      while index <= run.total and done < limit and (done == 0 or env.clock() - started < FRAME_BUDGET_MS) do
+        local row = rows[index]
+        local key = type(row) == "table" and row.itemKey
+        if type(key) == "table" then
+          acc:Add(key.itemID, key.itemLevel, key.itemSuffix, row.minPrice, row.totalQuantity)
+        else
+          acc:Add(nil)
+        end
+        index, done = index + 1, done + 1
+      end
+      if index > run.total then finish() end
     end
   end
 
-  --- How many listings the game has handed over so far (while waiting for them).
+  --- How many rows the game has handed over so far (while waiting for them).
   function run:Received()
-    if run.state ~= "settling" then return 0 end
+    if run.state ~= "receiving" then return 0 end
     return lastCount or 0
   end
 
-  --- 0 to 1: the share of the expected listings received (an estimate, from the last scan's
-  -- size when there is one), then the reading and the rest.
+  --- 0 to 1: the share of the expected rows received (an estimate, from the last scan's
+  -- size when there is one), then the reading.
   function run:Progress()
     if run.state == "done" then return 1 end
-    if run.state == "linking" then return LINKING_PROGRESS end
-    if run.state == "settling" then
+    if run.state == "receiving" then
       local got = lastCount or 0
-      if got <= 0 then return 0 end
       local expected = math.max(tonumber(run.expected) or DEFAULT_EXPECTED_ROWS, got * 1.05)
       return RECEIVE_SHARE * got / expected
     end
     if run.state ~= "reading" or not run.total or run.total == 0 then return 0 end
-    return RECEIVE_SHARE + (LINKING_PROGRESS - RECEIVE_SHARE) * math.min(1, (index - 1) / run.total)
+    return RECEIVE_SHARE + (1 - RECEIVE_SHARE) * math.min(1, (index - 1) / run.total)
   end
 
   return run
@@ -768,41 +555,37 @@ end
 function MakeSpace.Scan.GameEnv()
   local function house() return C_AuctionHouse end
   local env = {}
-  function env.replicate() house().ReplicateItems() end
+  -- Every item, cheapest first, of every quality: one row per item (per item level and
+  -- suffix for gear) with its lowest price and how many are listed.
+  function env.send()
+    local api = house()
+    local filters = {}
+    for _, name in ipairs({ "PoorQuality", "CommonQuality", "UncommonQuality", "RareQuality", "EpicQuality",
+        "LegendaryQuality", "ArtifactQuality" }) do
+      local value = Enum.AuctionHouseFilter and Enum.AuctionHouseFilter[name]
+      if value ~= nil then filters[#filters + 1] = value end
+    end
+    api.SendBrowseQuery({
+      searchString = "",
+      sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } },
+      filters = filters,
+    })
+  end
   -- Whether the game can take a request now (false for a moment after the window opens).
   function env.ready()
     local api = house()
     if api and api.IsThrottledMessageSystemReady then return api.IsThrottledMessageSystemReady() end
     return true
   end
-  function env.count() return house().GetNumReplicateItems() end
-  -- GetReplicateItemInfo(i), i from 1: name, texture, count, quality, usable, level,
-  -- levelType, minBid, minIncrement, buyout (of the whole stack), bidAmount, highBidder,
-  -- bidderFullName, owner, ownerFullName, saleStatus, itemID, hasAllInfo.
-  -- Checked in game on build 1.60.1: item 4599 listed at 150 for a count of 1.
-  function env.row(i)
-    local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = house().GetReplicateItemInfo(i)
-    return itemID, count, buyout
+  function env.read() return house().GetBrowseResults() end
+  -- HasFullBrowseResults is true once every row has arrived.
+  function env.more()
+    local api = house()
+    if not api.HasFullBrowseResults then return nil end
+    return not api.HasFullBrowseResults()
   end
-  function env.link(i) return house().GetReplicateItemLink(i) end
-  function env.classOf(itemID)
-    local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-    if not instant then return nil end
-    return (select(6, instant(itemID)))
-  end
-  function env.stackable(itemID)
-    local size = C_Item and C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(itemID)
-    return type(size) == "number" and size > 1
-  end
-  function env.request(itemID)
-    if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(itemID) end
-  end
+  function env.requestMore() house().RequestMoreBrowseResults() end
   function env.now() return GetTime() end
-  -- The game's pause between full scans is account wide and counts from the ask, so the
-  -- time of the last ask is kept with the account.
-  function env.wall() local clock = time or (os and os.time) return clock and clock() or nil end
-  function env.askedAt() return MakeSpaceAccountDB and tonumber(MakeSpaceAccountDB.scanAskedAt) or nil end
-  function env.noteAsked(at) if MakeSpaceAccountDB then MakeSpaceAccountDB.scanAskedAt = at end end
   function env.clock() return debugprofilestop() end
   return env
 end
@@ -812,7 +595,8 @@ end
 -- passes what the game says (see MakeSpace.lua); nothing here reads the game
 -- except GameEnv.
 
-local session = { ahOpen = false, house = "unknown", run = nil, handled = true }
+local session = { ahOpen = false, house = "unknown", run = nil, handled = true,
+                  queryFull = false, captured = true }
 MakeSpace.Scan.Session = session
 
 --- The auction house opened. `auctioneerFaction` is UnitFactionGroup("npc").
@@ -824,15 +608,16 @@ end
 --- What happened in the last scan of this session, for the report.
 function MakeSpace.Scan.TraceText()
   local run = session.run
-  if not (run and run.trace and #run.trace > 0) then return "no scan this session" end
-  return table.concat(run.trace, "; ")
+  local text = (run and run.trace and #run.trace > 0) and table.concat(run.trace, "; ") or "no scan this session"
+  if session.skipped then text = text .. "; the last list asked for was not taken: " .. session.skipped end
+  return text
 end
 
 --- The auction house closed. A scan still running is lost: the list goes with it.
 function MakeSpace.Scan.HouseClosed()
   session.ahOpen = false
   local run = session.run
-  if run and (run.state == "waiting" or run.state == "settling" or run.state == "reading" or run.state == "linking") then
+  if run and (run.state == "waiting" or run.state == "receiving" or run.state == "reading") then
     run.state = "failed"
     run.message = "The auction house was closed before the scan finished."
   end
@@ -841,7 +626,7 @@ end
 -- One sentence for every auction house a scan cannot be used from (the other side's, the
 -- neutral one, one that cannot be identified). The player sees one auction house, so the
 -- reason is where to go, never a description of the others.
-local SCAN_ELSEWHERE = "Make Space cannot use a scan from here. Try again in your faction's main city."
+local SCAN_ELSEWHERE = "This is not your faction's auction house, and prices differ between them. Scan in your faction's main city."
 
 --- Why a scan cannot be used from the auction house that is open, or nil when it is the
 -- player's own side's.
@@ -853,32 +638,12 @@ function MakeSpace.Scan.HouseReason(playerFaction)
   return nil
 end
 
---- Seconds until the game allows another full scan, or nil when it does. The pause counts
--- from the ask and is account wide. It only stops a new scan once the last ask was answered
--- (a scan was kept after it): until then a new try uses the list the game is still sending.
-function MakeSpace.Scan.CooldownLeft(db, nowSeconds)
-  local asked = db and tonumber(db.scanAskedAt)
-  if not asked or type(nowSeconds) ~= "number" or nowSeconds < asked then return nil end
-  local left = THROTTLE_SECONDS - (nowSeconds - asked)
-  if left <= 0 then return nil end
-  for _, scan in pairs(db.scans or {}) do
-    if type(scan.time) == "number" and scan.time >= asked then return math.ceil(left) end
-  end
-  return nil
-end
-
---- "12:05" for 725 seconds.
-function MakeSpace.Scan.ClockText(seconds)
-  seconds = math.max(0, math.ceil(seconds or 0))
-  return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
-end
-
 --- Why a scan cannot start now, or nil when it can.
 -- @param market string|nil  the player's market; when it has an unknown part a scan would be
 --   filed where it can never be used, so none is started
-function MakeSpace.Scan.CannotStartBecause(playerFaction, market, db, nowSeconds)
+function MakeSpace.Scan.CannotStartBecause(playerFaction, market)
   if type(market) == "string" and market:find("unknown", 1, true) then
-    return "Make Space could not tell which version of the game this is, so it could not use a scan."
+    return "Make Space can't tell which kind of realm this is, so it can't use a scan."
   end
   if not session.ahOpen then
     return "Open the auction house first, then type /makespace scan."
@@ -886,14 +651,18 @@ function MakeSpace.Scan.CannotStartBecause(playerFaction, market, db, nowSeconds
   local elsewhere = MakeSpace.Scan.HouseReason(playerFaction)
   if elsewhere then return elsewhere end
   local run = session.run
-  if run and (run.state == "waiting" or run.state == "settling" or run.state == "reading" or run.state == "linking") then
+  if run and (run.state == "waiting" or run.state == "receiving" or run.state == "reading") then
     return "A scan is already running."
   end
-  local wait = MakeSpace.Scan.CooldownLeft(db, nowSeconds)
-  if wait then
-    return "The game allows one full scan every 15 minutes. You can scan again in "
-        .. MakeSpace.Scan.ClockText(wait) .. "."
-  end
+  return nil
+end
+
+-- How many rows the last scan had, for the bar. Only a scan made the same way says: an
+-- older scan counted listings (hundreds of thousands), which would hold the bar near zero.
+local MIN_SENSIBLE_ROWS, MAX_SENSIBLE_ROWS = 1000, 200000
+local function expectedRowsFrom(scan)
+  local rows = scan and scan.method == MakeSpace.Scan.METHOD and tonumber(scan.Rows)
+  if rows and rows >= MIN_SENSIBLE_ROWS and rows <= MAX_SENSIBLE_ROWS then return rows end
   return nil
 end
 
@@ -901,14 +670,19 @@ end
 -- @param deps table  playerFaction, say(text), env (defaults to the game's)
 -- @return boolean started
 function MakeSpace.Scan.Begin(deps)
-  local why = MakeSpace.Scan.CannotStartBecause(deps.playerFaction, deps.market, deps.db, deps.time)
+  local why = MakeSpace.Scan.CannotStartBecause(deps.playerFaction, deps.market)
   if why then deps.say(why) return false end
   session.run = MakeSpace.Scan.NewRun(deps.env or MakeSpace.Scan.GameEnv())
-  local before = MakeSpace.Scan.Stored(deps.db, deps.market, deps.playerFaction)
-  session.run.expected = before and tonumber(before.Rows) or nil
-  local ok, reason = session.run:Request()
-  if not ok then deps.say(reason or session.run.message or "The scan could not start.") return false end
+  session.run.expected = expectedRowsFrom(MakeSpace.Scan.Stored(deps.db, deps.market, deps.playerFaction))
+  -- The scan counts as running before it asks: the game may answer inside the call.
   session.handled = false
+  local ok, reason = session.run:Request()
+  if not ok then
+    session.handled = true
+    deps.say(reason or session.run.message or "The scan could not start.")
+    return false
+  end
+  session.captured = true -- the list is ours: it is not taken a second time
   deps.say("Scanning the auction house...")
   return true
 end
@@ -928,12 +702,14 @@ function MakeSpace.Scan.Tick(deps)
     session.handled = true
     MakeSpace.Scan.Store(deps.db, deps.market, deps.playerFaction, run.result,
         { time = deps.time, date = deps.date })
-    deps.say("Scan done: " .. run.message .. ".")
-    MakeSpace.Scan.PromptReset(deps.db)
+    session.skipped = nil
+    deps.say((run.passive and "Read the prices from the auction house: " or "Scan done: ") .. run.message .. ".")
     if deps.stored then deps.stored() end
   elseif run.state == "failed" then
     session.handled = true
-    deps.say("Scan failed: " .. tostring(run.message))
+    -- A list taken from another addon is not something the player asked for: its failure
+    -- is in the trace, not in chat.
+    if run.passive then session.skipped = tostring(run.message) else deps.say("Scan failed: " .. tostring(run.message)) end
   end
 end
 
@@ -943,19 +719,19 @@ function MakeSpace.Scan.Progress()
   return run and run:Progress() or 0
 end
 
---- How many listings a running scan has been handed so far, 0 when it is not receiving.
+--- How many rows a running scan has been handed so far, 0 when it is not receiving.
 function MakeSpace.Scan.Received()
   local run = session.run
   return run and run.Received and run:Received() or 0
 end
 
---- Where a running scan is: "waiting" for the first listings, "receiving" the rest,
+--- Where a running scan is: "waiting" for the first rows, "receiving" the rest,
 -- "reading" what it has; nil when none is running.
 function MakeSpace.Scan.Phase()
   local run = session.run
   if not run or session.handled then return nil end
   if run.state == "waiting" then return "waiting" end
-  if run.state == "settling" then return "receiving" end
+  if run.state == "receiving" then return "receiving" end
   return "reading"
 end
 
@@ -965,9 +741,84 @@ function MakeSpace.Scan.IsRunning()
   return run ~= nil and not session.handled
 end
 
---- The game's REPLICATE_ITEM_LIST_UPDATE.
-function MakeSpace.Scan.OnReplicate()
-  if session.run then session.run:OnReplicate() end
+-- A query asks for the whole auction house when it names nothing: no search text, no
+-- category, no level limit, and no filter but the qualities (all of the five a player
+-- lists, Poor to Epic, when it names any).
+local REQUIRED_QUALITIES = { "PoorQuality", "CommonQuality", "UncommonQuality", "RareQuality", "EpicQuality" }
+local ALL_QUALITIES = { "PoorQuality", "CommonQuality", "UncommonQuality", "RareQuality", "EpicQuality",
+                        "LegendaryQuality", "ArtifactQuality" }
+
+--- Does this browse query ask for every item? An addon's scan does; a search does not.
+-- @return boolean, string|nil why not
+function MakeSpace.Scan.IsFullQuery(query)
+  if type(query) ~= "table" then return false, "no query to read" end
+  if type(query.searchString) == "string" and query.searchString ~= "" then return false, "a search for a name" end
+  if type(query.itemClassFilters) == "table" and #query.itemClassFilters > 0 then
+    return false, "limited to some categories"
+  end
+  if (tonumber(query.minLevel) or 0) > 0 or (tonumber(query.maxLevel) or 0) > 0 then
+    return false, "limited to some levels"
+  end
+  if type(query.filters) == "table" and #query.filters > 0 then
+    local enum = Enum and Enum.AuctionHouseFilter or {}
+    local quality, listed = {}, {}
+    for _, name in ipairs(ALL_QUALITIES) do
+      if enum[name] ~= nil then quality[enum[name]] = true end
+    end
+    for _, value in ipairs(query.filters) do
+      if not quality[value] then return false, "limited by a filter" end
+      listed[value] = true
+    end
+    for _, name in ipairs(REQUIRED_QUALITIES) do
+      if enum[name] ~= nil and not listed[enum[name]] then return false, "limited to some qualities" end
+    end
+  end
+  return true
+end
+
+--- The game was asked for a browse list (by anyone). From now on the next complete list is
+-- the answer to this query, and is taken only if the query was for everything.
+function MakeSpace.Scan.NoteQuery(query)
+  local full, why = MakeSpace.Scan.IsFullQuery(query)
+  session.queryFull, session.captured = full, false
+  session.skipped = (not full) and ("the last query was " .. tostring(why)) or nil
+end
+
+--- The game holds a complete list that someone else asked for, and it was for everything:
+-- read it as it is, quietly.
+-- @param deps table|function  as for Tick, called only when a list is about to be taken
+-- @return boolean taken
+function MakeSpace.Scan.Capture(deps)
+  if session.captured then return false end
+  local env = (type(deps) == "table" and deps.env) or MakeSpace.Scan.GameEnv()
+  -- Only a complete list is worth reading what the game says about the player.
+  if env.more == nil or env.more() ~= false then return false end
+  if not session.queryFull then
+    -- Said in /makespace report: a complete list nobody told us the query of is left alone.
+    session.skipped = session.skipped or "a complete list came, but the query that asked for it was not seen"
+    return false
+  end
+  if type(deps) == "function" then deps = deps() end
+  local why = MakeSpace.Scan.CannotStartBecause(deps.playerFaction, deps.market)
+  if why then session.skipped = why return false end
+  session.captured = true
+  session.run = MakeSpace.Scan.NewRun(env)
+  session.run:Capture()
+  session.handled = false
+  return true
+end
+
+--- The game's AUCTION_HOUSE_BROWSE_RESULTS_UPDATED and _ADDED: pages of our own scan, or
+-- another addon's list that may now be complete.
+-- @param deps table|function  what a capture needs (see Capture)
+-- @param added table|nil  the rows an _ADDED event brings
+function MakeSpace.Scan.OnResults(deps, added)
+  local run = session.run
+  if run and not session.handled and (run.state == "waiting" or run.state == "receiving") then
+    run:OnResults(added)
+    return
+  end
+  if deps then MakeSpace.Scan.Capture(deps) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -979,7 +830,7 @@ local function read(call, ...)
 end
 
 local function gameKey()
-  local region = MakeSpace.Market and MakeSpace.Market.RegionOf(
+  local region = MakeSpace.Scan.RegionOf(
       GetNormalizedRealmName and read(GetNormalizedRealmName),
       GetCurrentRegion and read(GetCurrentRegion))
   local market = MakeSpace.Scan.MarketOf(region, MakeSpace.Scan.RulesetOf(MakeSpace.Scan.GameRules()))
@@ -1019,35 +870,74 @@ end
 --- The market and faction a stored scan is filed under for this player.
 function MakeSpace.Scan.GameKey() return gameKey() end
 
-local scanFrame
+local watchFrame
+local RESULT_EVENTS = { "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" }
+
+-- Every frame until the scan (ours or a list taken) is over.
+local function tickUntilDone()
+  watchFrame:SetScript("OnUpdate", function()
+    MakeSpace.Scan.Tick(gameDeps)
+    if not MakeSpace.Scan.IsRunning() then watchFrame:SetScript("OnUpdate", nil) end
+  end)
+end
+
+--- Listen for the game's browse lists, and note every query anyone sends, so that a
+-- complete list another addon asked for is read as it arrives. Called once at login.
+-- @return boolean true when listening
+function MakeSpace.Scan.Watch()
+  if watchFrame then return true end
+  if not CreateFrame then return false end
+  watchFrame = CreateFrame("Frame")
+  -- Listening comes first: the game may answer within the very call that asks, and an
+  -- answer that comes before the handler is set is lost.
+  watchFrame:SetScript("OnEvent", function(_, event, added)
+    MakeSpace.Scan.OnResults(gameDeps, event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" and added or nil)
+    if MakeSpace.Scan.IsRunning() then tickUntilDone() end
+  end)
+  for _, event in ipairs(RESULT_EVENTS) do watchFrame:RegisterEvent(event) end
+  if hooksecurefunc and C_AuctionHouse and C_AuctionHouse.SendBrowseQuery then
+    -- After the call, with the same arguments: it changes nothing for the game or the caller.
+    -- pcall: it runs inside the other addon's call, and must never be the reason that fails.
+    pcall(hooksecurefunc, C_AuctionHouse, "SendBrowseQuery", function(query) pcall(MakeSpace.Scan.NoteQuery, query) end)
+  end
+  return true
+end
 
 --- /makespace scan: start a scan and drive it every frame until it is done.
 -- @return boolean started
 function MakeSpace.Scan.StartFromGame()
-  if not CreateFrame then return false end
-  scanFrame = scanFrame or CreateFrame("Frame")
-  -- Listening comes first: the game may answer within the very call that asks, and an
-  -- answer that comes before the handler is set is lost (the scan then times out, and the
-  -- next try, with the handler already there, works).
-  scanFrame:SetScript("OnEvent", function(self)
-    MakeSpace.Scan.OnReplicate()
-    -- The game repeats this event for each item it caches; only the first counts.
-    if session.run and session.run.state ~= "waiting" then
-      self:UnregisterEvent("REPLICATE_ITEM_LIST_UPDATE")
-    end
-  end)
-  scanFrame:SetScript("OnUpdate", function(self)
-    MakeSpace.Scan.Tick(gameDeps)
-    if not MakeSpace.Scan.IsRunning() then
-      self:SetScript("OnUpdate", nil)
-      self:UnregisterEvent("REPLICATE_ITEM_LIST_UPDATE")
-    end
-  end)
-  scanFrame:RegisterEvent("REPLICATE_ITEM_LIST_UPDATE")
-  if not MakeSpace.Scan.Begin(gameDeps()) then
-    scanFrame:UnregisterEvent("REPLICATE_ITEM_LIST_UPDATE")
-    scanFrame:SetScript("OnUpdate", nil)
-    return false
-  end
+  if not MakeSpace.Scan.Watch() then return false end
+  if not MakeSpace.Scan.Begin(gameDeps()) then return false end
+  tickUntilDone()
   return true
+end
+
+--- At the auction house: the one line of hint, when it is due (see ShouldHint).
+function MakeSpace.Scan.MaybeHint()
+  if not MakeSpaceAccountDB then return false end
+  local market, faction = gameKey()
+  local now = time()
+  local scan, ageDays = MakeSpace.Scan.Usable(MakeSpaceAccountDB, market, faction, now)
+  local ctx = {
+    auctionator = MakeSpace.Live ~= nil and MakeSpace.Live.Api() ~= nil,
+    ownHouse = MakeSpace.Scan.HouseReason(faction) == nil,
+    knownMarket = not tostring(market):find("unknown", 1, true),
+    usable = scan ~= nil,
+    running = MakeSpace.Scan.IsRunning(),
+    scanTime = scan and scan.time or nil,
+    ageDays = scan and ageDays or nil,
+  }
+  local prefix = "|cff54de7d[Make Space]|r "
+  if MakeSpace.Scan.ShouldHint(MakeSpaceAccountDB, ctx, now) then
+    MakeSpace.Scan.HintShown(MakeSpaceAccountDB, now)
+    print(prefix .. MakeSpace.Scan.HINT_TEXT)
+    return true
+  end
+  local threshold = MakeSpace.Scan.AgeNudge(MakeSpaceAccountDB, ctx)
+  if threshold then
+    MakeSpace.Scan.NudgeShown(MakeSpaceAccountDB, ctx.scanTime, threshold)
+    print(prefix .. MakeSpace.Scan.NudgeText(ctx.ageDays, ctx.auctionator))
+    return true
+  end
+  return false
 end
